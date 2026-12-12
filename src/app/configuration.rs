@@ -117,11 +117,11 @@ impl ThemeStore {
         Ok(selected)
     }
     fn prepare(&self, reference: &str) -> Result<(String, Theme), String> {
-        let directory = std::fs::canonicalize(self.themes_dir()).map_err(|e| e.to_string())?;
+        let directory = canonical_path(&self.themes_dir()).map_err(|e| e.to_string())?;
         let source = if theme::builtin_source(reference).is_some() {
             directory.join(format!("{reference}.toml"))
         } else {
-            std::fs::canonicalize(reference).map_err(|e| e.to_string())?
+            canonical_path(Path::new(reference)).map_err(|e| e.to_string())?
         };
         let text = Theme::read_source(&source)?;
         let palette = Theme::from_toml(&text)?;

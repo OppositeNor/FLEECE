@@ -101,4 +101,19 @@ mod tests {
             assert!(args(&arguments).is_err(), "{arguments:?}");
         }
     }
+
+    #[test]
+    fn windows_drive_paths_are_documents_and_outputs_not_options() {
+        let input = r"C:\Users\me\Documents\half-adder.toml";
+        let output = r"D:\reports\half-adder.png";
+        assert!(
+            matches!(args(&[input]).unwrap(), Launch::Desktop(Some(path)) if path == std::path::Path::new(input))
+        );
+        assert!(
+            matches!(args(&[input, "-o", output]).unwrap(), Launch::Export { input: actual, output: image } if actual == std::path::Path::new(input) && image == std::path::Path::new(output))
+        );
+        assert!(
+            matches!(args(&[input, "--output", output]).unwrap(), Launch::Export { input: actual, .. } if actual == std::path::Path::new(input))
+        );
+    }
 }

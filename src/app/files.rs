@@ -397,6 +397,20 @@ mod tests {
     }
 
     #[test]
+    fn browser_file_names_reject_windows_folders_and_control_characters() {
+        for name in [
+            r"..\escape.toml",
+            r"C:\diagrams\circuit.toml",
+            "",
+            "   ",
+            "a\u{7}b",
+        ] {
+            assert!(file_name(name).is_err(), "{name:?}");
+        }
+        assert_eq!(file_name(" circuit.toml ").unwrap(), "circuit.toml");
+    }
+
+    #[test]
     fn imported_documents_are_validated_and_confirmed_before_replacement() {
         let mut editor = editor();
         let before = editor.document.clone();

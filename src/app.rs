@@ -42,7 +42,7 @@ use crate::{
 use egui::{self, Color32, Key, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
 use web_time::Instant;
@@ -287,7 +287,7 @@ impl Editor {
             let reference = if theme::BUILT_INS.iter().any(|(key, _)| *key == reference) {
                 reference.to_owned()
             } else {
-                std::fs::canonicalize(reference)
+                canonical_path(Path::new(reference))
                     .map_err(|error| error.to_string())?
                     .to_string_lossy()
                     .into_owned()
@@ -871,4 +871,71 @@ fn to_color(c: Color) -> Color32 {
 fn file_stamp(path: &PathBuf) -> Option<(SystemTime, u64)> {
     let metadata = std::fs::metadata(path).ok()?;
     Some((metadata.modified().ok()?, metadata.len()))
+}
+
+/// Canonicalize an existing path for comparison and persistence.
+///
+/// Windows `canonicalize` returns a `\\?\` verbatim path. Verbatim paths work
+/// for file access, but they are not portable and would leak into documents and
+/// `config.toml`; strip the prefix so stored theme references stay readable.
+pub(super) fn canonical_path(path: &Path) -> std::io::Result<PathBuf> {
+    std::fs::canonicalize(path).map(strip_verbatim_prefix)
+}
+
+#[cfg(windows)]
+fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    // `\\?\` and `UNC\` as UTF-16 code units.
+    const VERBATIM: [u16; 4] = [0x5C, 0x5C, 0x3F, 0x5C];
+    const UNC: [u16; 4] = [0x55, 0x4E, 0x43, 0x5C];
+    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
+    let Some(rest) = wide.strip_prefix(&VERBATIM) else {
+        return path;
+    };
+    let stripped = match rest.strip_prefix(&UNC) {
+        // `\\?\UNC\server\share` is the network path `\\server\share`.
+        Some(unc) => [&VERBATIM[..2], unc].concat(),
+        None => rest.to_vec(),
+    };
+    PathBuf::from(std::ffi::OsString::from_wide(&stripped))
+}
+
+#[cfg(not(windows))]
+fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
+    path
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_paths_stay_readable_for_persistence() {
+        let directory = tempfile::tempdir().unwrap();
+        let canonical = canonical_path(directory.path()).unwrap();
+        assert!(canonical.is_dir());
+        assert_eq!(canonical, strip_verbatim_prefix(canonical.clone()));
+        #[cfg(windows)]
+        assert!(
+            !canonical.to_string_lossy().starts_with(r"\\?\"),
+            "verbatim prefix leaked into {canonical:?}"
+        );
+    }
+
+    #[test]
+    fn windows_network_paths_drop_only_the_verbatim_marker() {
+        #[cfg(windows)]
+        {
+            use std::ffi::OsString;
+            use std::os::windows::ffi::OsStringExt;
+            let share: Vec<u16> = r"\\?\UNC\server\share\theme.toml".encode_utf16().collect();
+            let stripped = strip_verbatim_prefix(PathBuf::from(OsString::from_wide(&share)));
+            assert_eq!(stripped, PathBuf::from(r"\\server\share\theme.toml"));
+        }
+        #[cfg(not(windows))]
+        {
+            let path = PathBuf::from("/themes/custom.toml");
+            assert_eq!(strip_verbatim_prefix(path.clone()), path);
+        }
+    }
 }

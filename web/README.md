@@ -16,6 +16,20 @@ cargo install wasm-bindgen-cli --version 0.2.129 --locked
 python3 -m http.server 8080 --directory web
 ```
 
+On Windows (PowerShell), run the matching script and serve with the Python
+launcher available on that system:
+
+```powershell
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.129 --locked
+.\scripts\build-web.ps1
+python -m http.server 8080 --directory web
+```
+
+Both scripts verify that `wasm-bindgen` matches the version in `Cargo.lock`
+before writing `web/pkg/`. If PowerShell blocks local scripts, run
+`powershell -ExecutionPolicy Bypass -File .\scripts\build-web.ps1` instead.
+
 Open <http://localhost:8080>. Use HTTPS when hosting on another machine so browser
 clipboard APIs are available. Serve the `web/` directory, including generated
 `pkg/` and its `snippets/` subdirectories. Do not open `index.html` with `file://`.

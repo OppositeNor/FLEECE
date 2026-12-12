@@ -11,12 +11,17 @@ TOML documents, and export a clean diagram for your report.
 ## Run
 
 Requires Rust **1.95 or newer** and a desktop with a Vulkan, OpenGL, Metal, or DX12
-graphics driver. Linux builds support Wayland and X11.
+graphics driver. Linux builds support Wayland and X11; Windows builds use DX12 or
+Vulkan through wgpu, and macOS builds use Metal.
 
 ```sh
 cd /path/to/FLEECE
 cargo run --locked
 ```
+
+On Windows, the commands in this README work in PowerShell or Command Prompt;
+replace `./target/release/fleece` with `.\target\release\fleece.exe` and use
+`python` (or `py`) instead of `python3`.
 
 The app starts with an empty logic circuit. **File → New → Logic Circuit / FSM**
 creates the selected diagram type; **Ctrl+N** opens the same choice. Open a saved
@@ -56,6 +61,15 @@ rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.129 --locked
 ./scripts/build-web.sh
 python3 -m http.server 8080 --directory web
+```
+
+On Windows, use the PowerShell build script and Python launcher:
+
+```powershell
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.129 --locked
+.\scripts\build-web.ps1
+python -m http.server 8080 --directory web
 ```
 
 Open <http://localhost:8080>. See [web/README.md](web/README.md) for build-tool
@@ -119,11 +133,15 @@ native app. New circuit/FSM filenames default to `circuit.toml` / `fsm.toml`.
 Save/export history lives separately from circuit and FSM documents. On Linux,
 the app creates `~/.local/state/fleece/state.toml` on the next
 successful save or export (or `$XDG_STATE_HOME/fleece/state.toml`
-when an absolute override is set). Recent locations are persistent application
-state under the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir/0.8/).
+when an absolute override is set). Windows uses
+`%LOCALAPPDATA%\fleece\state.toml` (`%APPDATA%` as a fallback), and macOS uses
+`~/Library/Application Support/fleece/state.toml`. On Linux, recent locations are
+persistent application state under the
+[XDG Base Directory Specification](https://specifications.freedesktop.org/basedir/0.8/).
 The file remembers the last save path, last export path/format, and export
 settings: scale, transparency, title and padding. User-selected themes are
-recorded separately in `~/.config/fleece/config.toml`, without saving a document. Export dialogs
+recorded separately in `~/.config/fleece/config.toml`
+(`%APPDATA%\fleece\config.toml` on Windows), without saving a document. Export dialogs
 reopen at the last successful export; without one, they start beside the current
 or last saved document. Cancelled or unsuccessful operations do not replace the
 remembered values.
@@ -282,14 +300,16 @@ does not create a connection.
 New documents use **Original dark** with a visible grid, dark component bodies,
 and contrasting light outlines/pin labels. Choose **View → Theme**
 to switch to VSCode, Tokyo Night, Original light, or a custom theme. Successful
-changes are remembered immediately in `~/.config/fleece/config.toml` and
+changes are remembered immediately in `~/.config/fleece/config.toml`
+(`%APPDATA%\fleece\config.toml` on Windows) and
 applied to new documents and future app launches. Failed theme loads preserve
 the previous choice. Documents still retain their `[editor].theme` reference for
 use when no app preference exists.
 
 Themes are stored in `~/.config/fleece/themes/` (or the equivalent location
-under an absolute `XDG_CONFIG_HOME`). On native startup, FLEECE installs missing
-built-in templates there and creates `~/.config/fleece/config.toml` with the
+under an absolute `XDG_CONFIG_HOME`; `%APPDATA%\fleece\themes\` on Windows). On
+native startup, FLEECE installs missing
+built-in templates there and creates the config file with the
 active theme's absolute path. For example, this relative path is also accepted:
 
 ```toml
@@ -302,8 +322,8 @@ Use **View → Theme → Load TOML theme…** to import another theme into this 
 filename collisions get a separate file instead of overwriting another theme.
 Use **Reload theme from disk** after editing the active managed file. Changes to
 the config file's theme path apply on restart. Invalid files leave the active
-palette and recorded choice intact. Save/export history stays in
-`~/.local/state/fleece/state.toml`. Saved documents retain their theme reference.
+palette and recorded choice intact. Save/export history stays in the platform
+state file described above. Saved documents retain their theme reference.
 
 Select included or custom themes through **View → Theme**.
 
@@ -407,10 +427,11 @@ TOML document when saved. Undo keeps up to 150 circuit actions.
 The built-in file browser accepts an absolute path in the file-name field. It
 asks before replacing files. New/open/close actions prompt if circuit changes
 are unsaved. The app also accepts dropped TOML files. System clipboard
-integration uses `wl-clipboard` or `xclip` on Linux and `pbcopy`/`pbpaste` on macOS;
-without those helpers it retains an application-local clipboard. Copied circuit
-selections use TOML text in the clipboard, so they also work between app instances
-when system clipboard integration is available.
+integration uses `wl-clipboard` or `xclip` on Linux, `pbcopy`/`pbpaste` on macOS,
+and the Win32 clipboard API on Windows; without those helpers it retains an
+application-local clipboard. Copied circuit selections use TOML text in the
+clipboard, so they also work between app instances when system clipboard
+integration is available.
 
 ## Export a diagram for a report
 

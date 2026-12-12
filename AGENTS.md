@@ -24,6 +24,7 @@ Keep `Cargo.lock` committed and use `--locked` for reproducible builds.
 | `src/web.rs`, `web/` | Browser callbacks, static launcher, download/clipboard/storage adapter and browser documentation |
 | `src/app/files.rs` | Host-managed file requests, import validation, download acknowledgement and portable browser preferences |
 | `scripts/build-web.sh` | Release WASM build and matching wasm-bindgen JS binding generation |
+| `scripts/build-web.ps1` | Windows PowerShell equivalent of `build-web.sh` |
 | `src/model.rs` | Circuit/document types, connectivity, validation, serialization and atomic writes |
 | `src/model/components.rs` | Component kinds and catalog metadata: groups, labels, shortcuts, ports and capabilities |
 | `src/model/attachment.rs` | Transactional pin attachment to coincident wires/joints after placement/movement |
@@ -123,6 +124,12 @@ cargo build --locked
 ./target/debug/fleece -o /tmp/half-adder.svg examples/half-adder.toml
 ./target/debug/fleece --help
 ```
+
+Use `cargo run --locked --` with the same arguments, and Windows paths
+(`.\target\debug\fleece.exe`, `%TEMP%\...`) on Windows. Native hosts use the
+Win32 clipboard on Windows, `wl-clipboard`/`xclip` on Linux and
+`pbcopy`/`pbpaste` on macOS; without working system access they fall back to an
+application-local clipboard.
 
 No arguments opens an empty logic circuit. A positional document path opens the
 desktop editor. `-o IMAGE` (or `--output IMAGE`) exports without opening a window;
@@ -356,7 +363,8 @@ the same circuit snapshot history and transactional validation as logic document
 
 Native state in `app/preferences.rs` remembers successful save and export paths
 and export options across documents and app launches. Successful theme changes
-are persisted immediately in `~/.config/fleece/config.toml`; defaults use Original
+are persisted immediately in `~/.config/fleece/config.toml` (`%APPDATA%\fleece\config.toml`
+on Windows); defaults use Original
 dark. The `theme` field contains the active managed theme's absolute path (paths
 relative to the config file are also readable). The remembered theme is applied
 across new documents and app restarts. Failed theme loads preserve the active and stored
@@ -420,7 +428,9 @@ collinear dot does not make a different automatic corner disappear.
 Native theme configuration belongs to `app/configuration.rs`, separate from
 runtime file history. On Linux it uses `$XDG_CONFIG_HOME/fleece/config.toml`,
 defaulting to `~/.config/fleece/config.toml`, with theme files in the adjacent
-`themes/` directory. Native startup installs missing embedded built-in templates
+`themes/` directory. Windows uses `%APPDATA%\fleece\config.toml`; macOS uses
+`~/Library/Application Support/fleece/config.toml`. Native startup installs
+missing embedded built-in templates
 and writes a default config only when needed; existing user-edited theme
 files must not be overwritten. Custom theme selection validates and imports the
 file before atomically recording its path. Filename collisions choose a different
@@ -554,7 +564,8 @@ files remain portable to desktop. Failed settings restoration preserves stored
 preferences until the user changes settings. Browser storage is not diagram
 autosave: the user downloads editable TOML to keep work.
 
-Generated `web/pkg/` is ignored. `scripts/build-web.sh` requires wasm-bindgen-cli
+Generated `web/pkg/` is ignored. `scripts/build-web.sh` (or
+`scripts/build-web.ps1` on Windows) requires wasm-bindgen-cli
 matching Cargo.lock; serve all of web/, including generated snippets, as static
 files. Detailed setup and browser smoke-test steps are in `web/README.md`.
 When changing browser integration, also run:

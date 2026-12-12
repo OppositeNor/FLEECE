@@ -650,7 +650,11 @@ fn translate_key(key: &NativeKey) -> Option<Key> {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(target_os = "windows")]
+fn clipboard_read() -> Option<String> {
+    clipboard_win::get_clipboard(clipboard_win::formats::Unicode).ok()
+}
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
 fn clipboard_read() -> Option<String> {
     let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
         &[("pbpaste", &[])]
@@ -672,7 +676,11 @@ fn clipboard_read() -> Option<String> {
     }
     None
 }
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(target_os = "windows")]
+fn clipboard_write(text: &str) {
+    let _ = clipboard_win::set_clipboard(clipboard_win::formats::Unicode, text);
+}
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
 fn clipboard_write(text: &str) {
     use std::io::Write;
     let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
@@ -822,5 +830,21 @@ mod tests {
         desktop.modifiers = Modifiers::NONE;
         desktop.keyboard_text("A\n\tB");
         assert_eq!(desktop.input.events, vec![Event::Text("AB".into())]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "writes to the real system clipboard; run with --ignored to verify"]
+    fn windows_system_clipboard_roundtrips_unicode_text() {
+        let previous = clipboard_read();
+        let text = "FLEECE clipboard ✓";
+        clipboard_write(text);
+        assert_eq!(clipboard_read().as_deref(), Some(text));
+        match previous {
+            Some(previous) => clipboard_write(&previous),
+            None => {
+                let _ = clipboard_win::empty();
+            }
+        }
     }
 }
