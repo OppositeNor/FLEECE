@@ -126,7 +126,8 @@ cargo build --locked
 ```
 
 Use `cargo run --locked --` with the same arguments, and Windows paths
-(`.\target\debug\fleece.exe`, `%TEMP%\...`) on Windows. Native hosts use the
+(`.\target\debug\fleece.exe`; use `%TEMP%` in Command Prompt or
+`$env:TEMP` in PowerShell) on Windows. Native hosts use the
 Win32 clipboard on Windows, `wl-clipboard`/`xclip` on Linux and
 `pbcopy`/`pbpaste` on macOS; without working system access they fall back to an
 application-local clipboard.

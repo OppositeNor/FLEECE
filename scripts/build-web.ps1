@@ -8,7 +8,7 @@ Push-Location (Join-Path $PSScriptRoot '..')
 try {
     $lockPath = Join-Path (Get-Location) 'Cargo.lock'
     if (-not (Test-Path -LiteralPath $lockPath)) {
-        Write-Host 'Cannot find Cargo.lock; run this script from the repository.' -ForegroundColor Red
+        Write-Host 'Cannot find Cargo.lock next to the scripts directory.' -ForegroundColor Red
         exit 1
     }
     $lock = Get-Content -Raw -LiteralPath $lockPath
@@ -31,11 +31,28 @@ try {
         Write-Host "wasm-bindgen-cli must match Cargo.lock ($bindgenVersion); found '$installed'." -ForegroundColor Red
         exit 1
     }
-    $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
+    # Respect CARGO_TARGET_DIR and build.target-dir in .cargo/config.toml rather
+    # than assuming the default folder.
+    $targetDir = $env:CARGO_TARGET_DIR
+    if (-not $targetDir) {
+        try {
+            $metadata = cargo metadata --format-version 1 --no-deps --locked 2>$null |
+                ConvertFrom-Json -ErrorAction Stop
+            if ($LASTEXITCODE -eq 0 -and $metadata.target_directory) {
+                $targetDir = $metadata.target_directory
+            }
+        } catch {
+        }
+    }
+    if (-not $targetDir) { $targetDir = 'target' }
     cargo build --locked --release --target wasm32-unknown-unknown --lib
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & $bindgen.Source (Join-Path $targetDir 'wasm32-unknown-unknown/release/fleece.wasm') `
-        --target web --out-dir web/pkg --out-name fleece
+    $wasmPath = Join-Path $targetDir 'wasm32-unknown-unknown/release/fleece.wasm'
+    if (-not (Test-Path -LiteralPath $wasmPath)) {
+        Write-Host "cargo build did not produce $wasmPath." -ForegroundColor Red
+        exit 1
+    }
+    & $bindgen.Source $wasmPath --target web --out-dir web/pkg --out-name fleece
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     Write-Host 'Built web/. Serve with: python -m http.server 8080 --directory web'
 } finally {

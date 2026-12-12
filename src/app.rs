@@ -892,12 +892,25 @@ fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
     let Some(rest) = wide.strip_prefix(&VERBATIM) else {
         return path;
     };
-    let stripped = match rest.strip_prefix(&UNC) {
+    let stripped = if let Some(unc) = rest.strip_prefix(&UNC) {
         // `\\?\UNC\server\share` is the network path `\\server\share`.
-        Some(unc) => [&VERBATIM[..2], unc].concat(),
-        None => rest.to_vec(),
+        Some([&VERBATIM[..2], unc].concat())
+    } else if rest.len() >= 3
+        && u8::try_from(rest[0]).is_ok_and(|byte| byte.is_ascii_alphabetic())
+        && rest[1] == b':' as u16
+        && (rest[2] == b'\\' as u16 || rest[2] == b'/' as u16)
+    {
+        // `\\?\C:\...` is the ordinary absolute path `C:\...`.
+        Some(rest.to_vec())
+    } else {
+        // Volume and device paths are not ordinary Win32 paths; keep them
+        // verbatim rather than turning them into relative paths.
+        None
     };
-    PathBuf::from(std::ffi::OsString::from_wide(&stripped))
+    match stripped {
+        Some(stripped) => PathBuf::from(std::ffi::OsString::from_wide(&stripped)),
+        None => path,
+    }
 }
 
 #[cfg(not(windows))]
@@ -923,14 +936,32 @@ mod tests {
     }
 
     #[test]
-    fn windows_network_paths_drop_only_the_verbatim_marker() {
+    fn windows_verbatim_paths_keep_ordinary_and_device_forms_distinct() {
         #[cfg(windows)]
         {
             use std::ffi::OsString;
             use std::os::windows::ffi::OsStringExt;
-            let share: Vec<u16> = r"\\?\UNC\server\share\theme.toml".encode_utf16().collect();
-            let stripped = strip_verbatim_prefix(PathBuf::from(OsString::from_wide(&share)));
-            assert_eq!(stripped, PathBuf::from(r"\\server\share\theme.toml"));
+            let widen = |text: &str| {
+                PathBuf::from(OsString::from_wide(
+                    &text.encode_utf16().collect::<Vec<_>>(),
+                ))
+            };
+            assert_eq!(
+                strip_verbatim_prefix(widen(r"\\?\C:\themes\custom.toml")),
+                PathBuf::from(r"C:\themes\custom.toml")
+            );
+            assert_eq!(
+                strip_verbatim_prefix(widen(r"\\?\UNC\server\share\theme.toml")),
+                PathBuf::from(r"\\server\share\theme.toml")
+            );
+            for device in [
+                r"\\?\Volume{00000000-0000-0000-0000-000000000000}\theme.toml",
+                r"\\?\GLOBALROOT\Device\HarddiskVolume1\theme.toml",
+                r"\\?\C:relative.toml",
+            ] {
+                let path = widen(device);
+                assert_eq!(strip_verbatim_prefix(path.clone()), path, "{device}");
+            }
         }
         #[cfg(not(windows))]
         {

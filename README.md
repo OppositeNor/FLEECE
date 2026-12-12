@@ -19,9 +19,11 @@ cd /path/to/FLEECE
 cargo run --locked
 ```
 
-On Windows, the commands in this README work in PowerShell or Command Prompt;
-replace `./target/release/fleece` with `.\target\release\fleece.exe` and use
-`python` (or `py`) instead of `python3`.
+On Windows, build and run commands work in PowerShell or Command Prompt. Replace
+`./target/release/fleece` with `.\target\release\fleece.exe`, `/tmp/...` with
+`%TEMP%\...` (`$env:TEMP\...` in PowerShell), and `python3` with `python` (or
+`py`). The browser build below uses a PowerShell script, so run that command in
+PowerShell.
 
 The app starts with an empty logic circuit. **File → New → Logic Circuit / FSM**
 creates the selected diagram type; **Ctrl+N** opens the same choice. Open a saved
@@ -428,10 +430,10 @@ The built-in file browser accepts an absolute path in the file-name field. It
 asks before replacing files. New/open/close actions prompt if circuit changes
 are unsaved. The app also accepts dropped TOML files. System clipboard
 integration uses `wl-clipboard` or `xclip` on Linux, `pbcopy`/`pbpaste` on macOS,
-and the Win32 clipboard API on Windows; without those helpers it retains an
-application-local clipboard. Copied circuit selections use TOML text in the
-clipboard, so they also work between app instances when system clipboard
-integration is available.
+and the Win32 clipboard API on Windows; when system clipboard access is
+unavailable it retains an application-local clipboard. Copied circuit selections
+use TOML text in the clipboard, so they also work between app instances when
+system clipboard integration is available.
 
 ## Export a diagram for a report
 
@@ -527,7 +529,8 @@ and headless rendering of every panel layout and modal. Register tests cover
 pin layouts, clock/reset wiring after resizing, feedback, persistence and diagram editing.
 
 The source is MIT licensed. The bundled DejaVu font has its own license in
-`assets/FONT-LICENSE.txt`.
+`assets/FONT-LICENSE.txt`. Third-party Rust dependencies keep their own licenses;
+the Windows clipboard backend uses the permissive BSL-1.0 license.
 
 Multiplexers have a **Selection bits** slider in the inspector. One, two, or three
 selection bits select between 2, 4, or 8 data inputs. Selectors follow the data

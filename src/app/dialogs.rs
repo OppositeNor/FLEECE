@@ -1,6 +1,22 @@
 //! File browser, component search, wiring, and shortcut dialogs.
 use super::*;
 
+/// Match document, theme and image extensions case-insensitively so Windows
+/// files such as `CIRCUIT.TOML` behave like other Windows applications.
+fn supported_file(mode: FileMode, extension: &str) -> bool {
+    if mode == FileMode::Export {
+        extension.eq_ignore_ascii_case("png") || extension.eq_ignore_ascii_case("svg")
+    } else {
+        extension.eq_ignore_ascii_case("toml")
+    }
+}
+
+fn has_toml_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("toml"))
+}
+
 impl Editor {
     pub(super) fn dialogs(&mut self, ctx: &egui::Context) {
         if self.file_dialog.is_some() {
@@ -401,13 +417,9 @@ impl Editor {
                             .map(|e| e.path())
                             .filter(|p| {
                                 p.is_dir()
-                                    || p.extension().and_then(|s| s.to_str()).is_some_and(|s| {
-                                        if dialog.mode == FileMode::Export {
-                                            matches!(s, "png" | "svg")
-                                        } else {
-                                            s == "toml"
-                                        }
-                                    })
+                                    || p.extension()
+                                        .and_then(|s| s.to_str())
+                                        .is_some_and(|s| supported_file(dialog.mode, s))
                             })
                             .collect();
                         paths.sort_by_key(|p| {
@@ -531,7 +543,7 @@ impl Editor {
                 } else {
                     self.finish_edit();
                     let result = if dialog.mode == FileMode::Save {
-                        if path.extension().and_then(|s| s.to_str()) != Some("toml") {
+                        if !has_toml_extension(&path) {
                             Err("Use a .toml extension for diagram files.".into())
                         } else {
                             self.document.save(&path)
@@ -569,5 +581,35 @@ impl Editor {
             }
         }
         self.file_dialog = Some(dialog);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_browser_extensions_match_regardless_of_filename_case() {
+        for extension in ["toml", "TOML", "Toml"] {
+            assert!(supported_file(FileMode::Open, extension));
+            assert!(supported_file(FileMode::Theme, extension));
+            assert!(supported_file(FileMode::Save, extension));
+        }
+        for extension in ["png", "PNG", "svg", "SVG", "Svg"] {
+            assert!(supported_file(FileMode::Export, extension));
+        }
+        for (mode, extension) in [
+            (FileMode::Open, "png"),
+            (FileMode::Save, "svg"),
+            (FileMode::Theme, "txt"),
+            (FileMode::Export, "toml"),
+            (FileMode::Export, "gif"),
+        ] {
+            assert!(!supported_file(mode, extension), "{extension}");
+        }
+        assert!(has_toml_extension(Path::new(r"C:\diagrams\CIRCUIT.TOML")));
+        assert!(has_toml_extension(Path::new("diagram.toml")));
+        assert!(!has_toml_extension(Path::new("diagram.png")));
+        assert!(!has_toml_extension(Path::new("diagram")));
     }
 }

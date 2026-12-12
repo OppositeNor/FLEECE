@@ -191,6 +191,15 @@ mod tests {
             ThemeConfig::load(&config).unwrap().theme,
             PathBuf::from(reference)
         );
+        // Loading an unchanged configuration must not rewrite the file. This
+        // guards against canonical paths that no longer compare equal to the
+        // path stored in config.toml (for example Windows verbatim prefixes).
+        let stored = std::fs::read(&config).unwrap();
+        assert_eq!(
+            store.initialize("original-dark").unwrap().1.name,
+            "Personal dark"
+        );
+        assert_eq!(std::fs::read(&config).unwrap(), stored);
     }
 
     #[test]

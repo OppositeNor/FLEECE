@@ -650,11 +650,11 @@ fn translate_key(key: &NativeKey) -> Option<Key> {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(windows)]
 fn clipboard_read() -> Option<String> {
     clipboard_win::get_clipboard(clipboard_win::formats::Unicode).ok()
 }
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
+#[cfg(all(not(target_arch = "wasm32"), not(windows)))]
 fn clipboard_read() -> Option<String> {
     let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
         &[("pbpaste", &[])]
@@ -676,11 +676,11 @@ fn clipboard_read() -> Option<String> {
     }
     None
 }
-#[cfg(target_os = "windows")]
+#[cfg(windows)]
 fn clipboard_write(text: &str) {
     let _ = clipboard_win::set_clipboard(clipboard_win::formats::Unicode, text);
 }
-#[cfg(all(not(target_arch = "wasm32"), not(target_os = "windows")))]
+#[cfg(all(not(target_arch = "wasm32"), not(windows)))]
 fn clipboard_write(text: &str) {
     use std::io::Write;
     let candidates: &[(&str, &[&str])] = if cfg!(target_os = "macos") {
@@ -834,17 +834,25 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    #[ignore = "writes to the real system clipboard; run with --ignored to verify"]
+    #[ignore = "replaces the system clipboard contents; run only when that is acceptable"]
     fn windows_system_clipboard_roundtrips_unicode_text() {
-        let previous = clipboard_read();
+        // Writing text replaces every clipboard format, so restore the previous
+        // plain text even if an assertion fails. Other formats cannot be
+        // preserved because Win32 has no portable way to copy them wholesale.
+        struct Restore(Option<String>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                match self.0.take() {
+                    Some(text) => clipboard_write(&text),
+                    None => {
+                        let _ = clipboard_win::empty();
+                    }
+                }
+            }
+        }
+        let _restore = Restore(clipboard_read());
         let text = "FLEECE clipboard ✓";
         clipboard_write(text);
         assert_eq!(clipboard_read().as_deref(), Some(text));
-        match previous {
-            Some(previous) => clipboard_write(&previous),
-            None => {
-                let _ = clipboard_win::empty();
-            }
-        }
     }
 }
