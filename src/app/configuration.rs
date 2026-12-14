@@ -168,7 +168,7 @@ mod tests {
         let (reference, _) = store.initialize("original-dark").unwrap();
         assert_eq!(
             Path::new(&reference),
-            config.parent().unwrap().join("themes/original-dark.toml")
+            canonical_path(&config.parent().unwrap().join("themes/original-dark.toml")).unwrap()
         );
         for (key, _) in theme::BUILT_INS {
             assert!(

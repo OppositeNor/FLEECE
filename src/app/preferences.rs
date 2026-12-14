@@ -457,7 +457,8 @@ mod tests {
             let selected = configuration::ThemeConfig::load(&config).unwrap().theme;
             assert_eq!(
                 selected,
-                config.parent().unwrap().join(format!("themes/{key}.toml"))
+                canonical_path(&config.parent().unwrap().join(format!("themes/{key}.toml")))
+                    .unwrap()
             );
             editor.new_fsm();
             assert_eq!(editor.active_theme(), &Theme::load(&selected).unwrap());
@@ -501,7 +502,10 @@ mod tests {
         );
         editor.select_theme(&source.to_string_lossy()).unwrap();
         let managed = configuration::ThemeConfig::load(&config).unwrap().theme;
-        assert_eq!(managed, dir.path().join("themes/custom.toml"));
+        assert_eq!(
+            managed,
+            canonical_path(&dir.path().join("themes/custom.toml")).unwrap()
+        );
         assert_eq!(
             std::fs::read(&managed).unwrap(),
             std::fs::read(&source).unwrap()

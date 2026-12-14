@@ -106,9 +106,20 @@ fn custom_theme_files_reload_and_failed_loads_preserve_the_active_palette() {
         Color([0x11, 0x22, 0x33, 255])
     );
     let saved = Document::from_toml(&editor.document.to_toml().unwrap()).unwrap();
+    let reference = saved.editor.theme.expect("selected theme reference");
+    assert!(std::path::Path::new(&reference).is_absolute());
     assert_eq!(
-        saved.editor.theme,
-        Some(path.to_string_lossy().into_owned())
+        std::path::Path::new(&reference)
+            .file_name()
+            .and_then(|name| name.to_str()),
+        Some("custom.toml")
+    );
+    assert_eq!(
+        Theme::load(std::path::Path::new(&reference))
+            .unwrap()
+            .canvas
+            .background,
+        Color([0x11, 0x22, 0x33, 255])
     );
     std::fs::write(&path, "name='Reloaded'\n[canvas]\nbackground='#445566'").unwrap();
     editor.reload_theme().unwrap();
