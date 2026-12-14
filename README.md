@@ -534,7 +534,10 @@ plus the WebAssembly Clippy/build, bundle generation and browser adapter tests,
 for pushes and pull requests. Pushing a tag (for example `v0.1.0`) builds release
 binaries for Linux (x86-64), Windows (x86-64) and macOS (Apple silicon and Intel)
 together with the browser bundle, packs them into archives with checksums, and
-publishes them as a GitHub Release.
+publishes them as a GitHub Release. Each release attaches
+`fleece-<tag>-<target>.tar.gz` archives (`.zip` for Windows and the browser
+bundle) together with `SHA256SUMS`; the browser archive is the static `web/`
+site ready to host.
 
 The source is MIT licensed. The bundled DejaVu font has its own license in
 `assets/FONT-LICENSE.txt`. Third-party Rust dependencies keep their own licenses;
