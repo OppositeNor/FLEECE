@@ -514,6 +514,7 @@ status message and choose **Copy message** to copy its complete text.
 | `src/desktop.rs` | Shared winit/wgpu window and input host, with native/browser startup |
 | `src/web.rs`, `web/` | Browser startup, file/clipboard/storage adapter and static launcher |
 | `src/app/files.rs` | Host-managed imports, download requests/acknowledgements and external preferences |
+| `.github/workflows/` | CI on Linux, Windows, macOS and WebAssembly; tag-triggered release packaging and publishing |
 
 ```sh
 cargo fmt --all --check
@@ -527,6 +528,13 @@ theme choices, external changes,
 export transparency/cropping, keyboard interactions,
 and headless rendering of every panel layout and modal. Register tests cover
 pin layouts, clock/reset wiring after resizing, feedback, persistence and diagram editing.
+
+GitHub Actions runs formatting, Clippy and tests on Linux, Windows and macOS,
+plus the WebAssembly Clippy/build, bundle generation and browser adapter tests,
+for pushes and pull requests. Pushing a tag (for example `v0.1.0`) builds release
+binaries for Linux (x86-64), Windows (x86-64) and macOS (Apple silicon and Intel)
+together with the browser bundle, packs them into archives with checksums, and
+publishes them as a GitHub Release.
 
 The source is MIT licensed. The bundled DejaVu font has its own license in
 `assets/FONT-LICENSE.txt`. Third-party Rust dependencies keep their own licenses;

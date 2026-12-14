@@ -1,0 +1,147 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+
+  desktop:
+    name: Build ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            binary: fleece
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            binary: fleece.exe
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            binary: fleece
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            binary: fleece
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: Build release binary
+        run: cargo build --locked --release --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fleece-${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/${{ matrix.binary }}
+          if-no-files-found: error
+
+  web:
+    name: Build browser bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Install matching wasm-bindgen-cli
+        run: |
+          version=$(awk '$0 == "name = \"wasm-bindgen\"" { getline; gsub(/"/, "", $3); print $3; exit }' Cargo.lock)
+          echo "wasm-bindgen-cli $version"
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - name: Build browser bundle
+        run: ./scripts/build-web.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fleece-web
+          path: |
+            web/index.html
+            web/platform.js
+            web/platform.test.mjs
+            web/README.md
+            web/pkg
+          if-no-files-found: error
+
+  publish:
+    name: Pack and publish release
+    needs: [verify, desktop, web]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Pack release archives
+        run: |
+          set -euo pipefail
+          tag=$(printf '%s' "$GITHUB_REF_NAME" | tr '/' '-')
+          mkdir -p dist pack
+          for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-apple-darwin x86_64-apple-darwin; do
+            folder="fleece-${tag}-${target}"
+            mkdir -p "pack/${folder}"
+            cp README.md LICENSE "pack/${folder}/"
+            if [ "$target" = "x86_64-pc-windows-msvc" ]; then
+              cp "artifacts/fleece-${target}/fleece.exe" "pack/${folder}/"
+              (cd pack && zip -qr "../dist/${folder}.zip" "${folder}")
+            else
+              cp "artifacts/fleece-${target}/fleece" "pack/${folder}/"
+              tar -czf "dist/${folder}.tar.gz" -C pack "${folder}"
+            fi
+          done
+          web="fleece-${tag}-web"
+          mkdir -p "pack/${web}"
+          cp -R artifacts/fleece-web/. "pack/${web}/"
+          cp README.md LICENSE "pack/${web}/"
+          (cd pack && zip -qr "../dist/${web}.zip" "${web}")
+          (cd dist && sha256sum -- *.tar.gz *.zip > SHA256SUMS)
+          ls -l dist
+      - name: Upload packed archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: fleece-release-assets
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+      - name: Publish GitHub release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "FLEECE $GITHUB_REF_NAME" \
+              --generate-notes \
+              --verify-tag
+          fi

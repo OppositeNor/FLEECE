@@ -25,6 +25,8 @@ Keep `Cargo.lock` committed and use `--locked` for reproducible builds.
 | `src/app/files.rs` | Host-managed file requests, import validation, download acknowledgement and portable browser preferences |
 | `scripts/build-web.sh` | Release WASM build and matching wasm-bindgen JS binding generation |
 | `scripts/build-web.ps1` | Windows PowerShell equivalent of `build-web.sh` |
+| `.github/workflows/ci.yml` | CI: formatting, Clippy, tests and docs on Linux/Windows/macOS, WebAssembly build |
+| `.github/workflows/release.yml` | Tag-triggered release archives for desktop targets and the browser bundle |
 | `src/model.rs` | Circuit/document types, connectivity, validation, serialization and atomic writes |
 | `src/model/components.rs` | Component kinds and catalog metadata: groups, labels, shortcuts, ports and capabilities |
 | `src/model/attachment.rs` | Transactional pin attachment to coincident wires/joints after placement/movement |
