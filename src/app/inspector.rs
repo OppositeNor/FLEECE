@@ -256,7 +256,7 @@ impl Editor {
                 .desired_width(f32::INFINITY),
         );
         let mut changed = label.changed();
-        let text_active = label.has_focus();
+        let mut text_active = label.has_focus();
         label.on_hover_text(r"Math labels: s_0, s_1', \bar{s_1}, x^{2}");
 
         ui.add_space(6.0);
@@ -327,6 +327,26 @@ impl Editor {
                     if output { "Out" } else { "In" },
                     node.port_name(output, port)
                 ));
+                if node.kind == Kind::Module {
+                    let names = if output {
+                        &node.output_names
+                    } else {
+                        &node.input_names
+                    };
+                    let mut name = names.get(port).cloned().unwrap_or_default();
+                    let response = ui.add(
+                        egui::TextEdit::singleline(&mut name)
+                            .id(egui::Id::unique(("pin_name", id, output, port)))
+                            .char_limit(MAX_PIN_NAME)
+                            .hint_text("Default name")
+                            .desired_width(f32::INFINITY),
+                    );
+                    text_active |= response.has_focus();
+                    if response.changed() && node.set_port_name(output, port, &name).is_ok() {
+                        changed = true;
+                    }
+                    response.on_hover_text(r"Math names: Q_0, \bar{Q}, CLK");
+                }
                 if node.kind.gate() {
                     let mut bubble = node.bubble(output, port);
                     if ui.checkbox(&mut bubble, "Inversion bubble").changed() {

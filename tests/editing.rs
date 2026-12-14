@@ -194,3 +194,148 @@ fn automatic_labels_number_inputs_and_outputs_independently_and_allow_duplicates
     doc.validate().unwrap();
     assert_eq!(Document::from_toml(&doc.to_toml().unwrap()).unwrap(), doc);
 }
+
+#[test]
+fn custom_module_pin_names_render_persist_copy_and_reject_invalid_values() {
+    let mut circuit = Circuit::empty();
+    let id = circuit.add(Kind::Module, Point::new(100.0, 100.0));
+    let node = circuit.node_mut(id).unwrap();
+    node.resize_ports(3, 2);
+    node.set_port_name(false, 1, "CLK").unwrap();
+    node.set_port_name(true, 0, "Q").unwrap();
+    node.set_port_name(true, 1, r"\bar{Q}").unwrap();
+    assert_eq!(node.input_names, ["", "CLK"]);
+    assert_eq!(
+        (0..3)
+            .map(|port| node.port_name(false, port))
+            .collect::<Vec<_>>(),
+        ["A", "CLK", "C"]
+    );
+
+    // Failed renames leave the node unchanged.
+    let before = node.clone();
+    assert!(node.set_port_name(false, 3, "X").is_err());
+    assert!(
+        node.set_port_name(false, 0, &"x".repeat(MAX_PIN_NAME + 1))
+            .is_err()
+    );
+    assert!(node.set_port_name(false, 0, "a\nb").is_err());
+    assert_eq!(*node, before);
+    let mut gate = Node::new(9, Kind::And, Point::default());
+    assert!(gate.set_port_name(false, 0, "J").is_err());
+
+    let editor = build_editor_scene(&circuit, &Theme::load_reference("vscode").unwrap().canvas);
+    let document = drawing::build_scene(&circuit);
+    for scene in [&editor, &document] {
+        let texts: BTreeSet<_> = scene
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Primitive::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert!(texts.contains("CLK") && texts.contains("Q") && texts.contains("C"));
+        assert!(!texts.iter().any(|text| text.contains('\\')));
+    }
+    assert!(
+        export::svg(&circuit, ExportOptions::default())
+            .unwrap()
+            .contains("CLK")
+    );
+
+    let saved = Document::new(circuit.clone());
+    let text = saved.to_toml().unwrap();
+    assert!(text.contains("input_names") && text.contains("output_names"));
+    assert_eq!(Document::from_toml(&text).unwrap(), saved);
+    // Documents without pin names keep loading and omit the fields.
+    let mut plain = Circuit::empty();
+    plain.add(Kind::Module, Point::default());
+    assert!(!Document::new(plain).to_toml().unwrap().contains("_names"));
+
+    let copy = circuit.selection(&BTreeSet::from([id]));
+    assert_eq!(copy.nodes[0].output_names, ["Q", r"\bar{Q}"]);
+    let duplicate = *circuit.duplicate(&BTreeSet::from([id])).first().unwrap();
+    assert_eq!(circuit.node(duplicate).unwrap().input_names, ["", "CLK"]);
+
+    // Removing ports drops names for deleted pins.
+    let node = circuit.node_mut(id).unwrap();
+    node.resize_ports(2, 1);
+    assert_eq!(node.output_names, ["Q"]);
+    assert_eq!(node.port_name(false, 1), "CLK");
+
+    // Blank names fall back to the default name.
+    circuit
+        .node_mut(id)
+        .unwrap()
+        .set_port_name(false, 0, "  ")
+        .unwrap();
+    assert_eq!(circuit.node(id).unwrap().port_name(false, 0), "A");
+
+    let invalid: [fn(&mut Node); 4] = [
+        |node| node.input_names = vec!["".into(); node.inputs + 1],
+        |node| node.output_names = vec!["x".repeat(MAX_PIN_NAME + 1)],
+        |node| node.input_names = vec!["a\tb".into()],
+        |node| {
+            // An otherwise valid 2:1 multiplexer cannot carry module pin names.
+            node.kind = Kind::Mux;
+            node.outputs = 1;
+            node.output_names.clear();
+        },
+    ];
+    for corrupt in invalid {
+        let mut document = saved.clone();
+        corrupt(&mut document.circuit.nodes[0]);
+        assert!(document.validate().is_err());
+    }
+}
+
+#[test]
+fn long_module_pin_names_widen_the_body_without_overlapping() {
+    let mut circuit = Circuit::empty();
+    let id = circuit.add(Kind::Module, Point::new(100.0, 100.0));
+    let short = circuit.node(id).unwrap().clone();
+    let node = circuit.node_mut(id).unwrap();
+    let long = "W".repeat(MAX_PIN_NAME);
+    node.set_port_name(false, 0, &long).unwrap();
+    node.set_port_name(true, 0, &long).unwrap();
+    let node = circuit.node(id).unwrap().clone();
+
+    // Short default names keep the standard sizes.
+    assert_eq!(short.size().x, 180.0);
+    assert_eq!(drawing::diagram_size(&short).x, 180.0);
+
+    // Interactive width grows in whole grid cells so pins stay on the grid.
+    let width = node.size().x;
+    assert!(width > 180.0);
+    assert_eq!(width % GRID, 0.0);
+    assert_eq!(node.pin(true, 0).x % GRID, 0.0);
+
+    // Both scenes keep each long input name left of the matching output name.
+    let theme = Theme::load_reference("vscode").unwrap();
+    for (scene, size) in [
+        (build_editor_scene(&circuit, &theme.canvas), 12.0),
+        (drawing::build_scene(&circuit), 15.0),
+    ] {
+        let spans: Vec<(f32, f32)> = scene
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Primitive::Text { text, position, .. } if *text == long => {
+                    let half = drawing::styled_text_width(text, size, drawing::TextStyle::Ui)
+                        .max(drawing::text_width(text, size))
+                        / 2.0;
+                    Some((position.x - half, position.x + half))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spans.len(), 2);
+        let (left, right) = if spans[0].0 < spans[1].0 {
+            (spans[0], spans[1])
+        } else {
+            (spans[1], spans[0])
+        };
+        assert!(left.1 < right.0, "pin names overlap: {left:?} {right:?}");
+    }
+}

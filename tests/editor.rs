@@ -481,6 +481,44 @@ fn labels_accept_typing_backspace_and_paste_without_triggering_canvas_shortcuts(
 }
 
 #[test]
+fn module_pin_names_are_typed_in_the_inspector_as_one_undoable_edit() {
+    let mut harness = Harness::new();
+    harness.key(Key::U, Modifiers::NONE);
+    harness.key(Key::Enter, Modifiers::NONE);
+    let node = harness.editor.document.circuit.nodes[0].id;
+    assert_eq!(harness.editor.document.circuit.nodes[0].kind, Kind::Module);
+    let field = egui::Id::unique(("pin_name", node, false, 1));
+    harness.focus(field);
+    // Canvas shortcuts such as W and X must not fire while typing a name.
+    harness.type_key(Key::C, "C");
+    harness.frame(vec![Event::Text("LK".into())]);
+    harness.type_key(Key::X, "x");
+    harness.key(Key::Backspace, Modifiers::NONE);
+    assert_eq!(harness.editor.document.circuit.nodes.len(), 1);
+    assert_eq!(
+        harness.editor.document.circuit.nodes[0].port_name(false, 1),
+        "CLK"
+    );
+    harness
+        .context
+        .memory_mut(|memory| memory.surrender_focus(field));
+    harness.frame(vec![]);
+    harness.editor.document.validate().unwrap();
+
+    harness.key(Key::Z, Modifiers::COMMAND);
+    assert!(
+        harness.editor.document.circuit.nodes[0]
+            .input_names
+            .is_empty()
+    );
+    harness.key(Key::Y, Modifiers::COMMAND);
+    assert_eq!(
+        harness.editor.document.circuit.nodes[0].input_names,
+        ["", "CLK"]
+    );
+}
+
+#[test]
 fn circuit_title_can_be_edited_without_adding_blocks() {
     let mut harness = Harness::new();
     harness.focus(egui::Id::unique("circuit_title"));

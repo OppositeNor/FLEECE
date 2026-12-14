@@ -165,7 +165,11 @@ Choose **2** or **3** inputs in the components panel before placing AND, OR,
 NAND, NOR, or XNOR gates; their inspector also supports **2–6 inputs**. XOR stays
 at **two inputs**. Unary NOT and buffer gates keep one input.
 Custom modules support **2–6 inputs** and **1–4 outputs**; the inspector edits
-their diagram properties.
+their diagram properties. Each module pin has a name field in the inspector's
+**Pins** section (for example `EN`, `CLK`, `Q_0` or `\bar{Q}`); leave it empty
+to use the default `A`, `B`, … / `Y_0`, `Y_1`, … names. Names use label
+notation, hold at most 32 characters, and appear in the editor and exports;
+the module widens to fit long names.
 
 Select a logic gate and use **Inversion bubble** under each pin in the inspector,
 or **Alt+click** the pin, to add or remove a bubble. Input bubbles annotate an

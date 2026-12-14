@@ -87,6 +87,46 @@ pub fn styled_text_width(text: &str, size: f32, style: TextStyle) -> f32 {
     width
 }
 
+/// Editor module-pin label: names with overbars keep their math layout, which
+/// is returned as `None`; others flatten scripts into compact UI text. The
+/// width is measured in the font the editor draws the label with.
+pub(crate) fn editor_pin_label(name: &str, size: f32) -> (Option<String>, f32) {
+    let notation = crate::notation::layout(name, size);
+    if notation.bars.is_empty() {
+        let text: String = notation.runs.into_iter().map(|run| run.text).collect();
+        let width = styled_text_width(&text, size, TextStyle::Ui);
+        (Some(text), width)
+    } else {
+        (None, notation.width)
+    }
+}
+
+/// Font size of custom-module pin labels in the interactive editor.
+pub(crate) const EDITOR_PIN_FONT: f32 = 12.0;
+/// Font size of custom-module pin labels in static exports.
+const EXPORT_PIN_FONT: f32 = 15.0;
+
+/// Width of a custom module whose body fits both its widest input and output
+/// pin names beside each other, plus `chrome` units of padding and center gap.
+fn fitted_module_width(node: &Node, minimum: f32, chrome: f32, width: impl Fn(&str) -> f32) -> f32 {
+    let widest = |output: bool| {
+        let count = if output { node.outputs } else { node.inputs };
+        (0..count)
+            .map(|port| width(&node.port_name(output, port)))
+            .fold(0.0_f32, f32::max)
+    };
+    minimum.max(widest(false) + widest(true) + chrome)
+}
+
+/// Interactive width of a custom module, rounded up to whole grid cells so
+/// its output pins stay on the grid.
+pub(crate) fn editor_module_width(node: &Node) -> f32 {
+    let width = fitted_module_width(node, 180.0, 48.0, |name| {
+        editor_pin_label(name, EDITOR_PIN_FONT).1
+    });
+    (width / crate::model::GRID).ceil() * crate::model::GRID
+}
+
 /// Absolute world-space commands in a vector path.
 #[derive(Clone, Copy, Debug)]
 pub enum Cmd {
@@ -461,7 +501,14 @@ pub fn diagram_size(node: &Node) -> Point {
         Kind::Joint => Point::default(),
         Kind::Register => Point::new(144.0, 112.0 + node.outputs as f32 * 28.0),
         kind if kind.module() => Point::new(
-            180.0,
+            if kind == Kind::Module {
+                // 10-unit pin insets on both sides plus room for the center glyph.
+                fitted_module_width(node, 180.0, 60.0, |name| {
+                    crate::notation::layout(name, EXPORT_PIN_FONT).width
+                })
+            } else {
+                180.0
+            },
             80.0_f32.max((node.inputs.max(node.outputs) + 1) as f32 * 24.0),
         ),
         Kind::Input | Kind::Output | Kind::High | Kind::Low => Point::new(96.0, 40.0),
@@ -828,7 +875,7 @@ fn draw_node(
                 let font_size = if node.kind == Kind::Register {
                     20.0
                 } else {
-                    15.0
+                    EXPORT_PIN_FONT
                 };
                 let half = crate::notation::layout(&name, font_size).width / 2.0;
                 // Reserve the triangle's 13-unit width, then the same 10-unit

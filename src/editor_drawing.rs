@@ -150,18 +150,19 @@ fn draw_node(scene: &mut Scene, circuit: &Circuit, node: &Node, palette: &Canvas
             scene.path(PathData::polyline(&[edge, pin]), None, Some((color, 2.0)));
             scene.path(PathData::circle(pin, 3.5), Some(fill), Some((color, 1.8)));
             if node.kind.module() {
-                let name = node.port_name(output, port).replace(['_', '{', '}'], "");
-                let half = styled_text_width(&name, 12.0, TextStyle::Ui) / 2.0;
-                scene.styled_text(
-                    Point::new(
-                        edge.x + if output { -half - 8.0 } else { half + 8.0 },
-                        edge.y,
-                    ),
-                    name,
-                    12.0,
-                    ink,
-                    TextStyle::Ui,
+                let name = node.port_name(output, port);
+                let (flat, width) = editor_pin_label(&name, EDITOR_PIN_FONT);
+                let half = width / 2.0;
+                let at = Point::new(
+                    edge.x + if output { -half - 8.0 } else { half + 8.0 },
+                    edge.y,
                 );
+                match flat {
+                    // Flatten scripts into compact UI text.
+                    Some(flat) => scene.styled_text(at, flat, EDITOR_PIN_FONT, ink, TextStyle::Ui),
+                    // Overbars carry meaning (inverted pins), so keep the math layout.
+                    None => scene.text(at, name, EDITOR_PIN_FONT, ink),
+                }
             }
         }
     }

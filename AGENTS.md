@@ -165,7 +165,8 @@ capabilities belong in `Kind::definition` in `model/components.rs`.
 `Kind::ALL` supplies the component library. Pins use zero-based port indices.
 AND, OR, NAND, NOR and XNOR support 2–6 inputs; the placement panel offers 2/3.
 XOR always has two inputs. Custom modules are diagram blocks with 2–6 inputs and
-1–4 outputs, without executable truth tables.
+1–4 outputs, without executable truth tables. Their pins may be renamed in the
+inspector; `Node::port_name` returns the custom name or the default.
 
 Input and output names are numbered independently using the count of that kind
 already present. Other components keep their catalog names. Labels are not
@@ -260,6 +261,12 @@ Q cannot drive the same register's CLK or RST directly.
 Node `input_bubbles` is an optional boolean array in input-port order, available
 only on logic gates. Missing entries mean no inversion. Output bubbles use the
 existing NAND/NOR/XNOR/NOT kinds. Reducing gate inputs removes deleted bubbles.
+
+Node `input_names`/`output_names` are optional string arrays in port order,
+available only on custom modules. Empty, blank or missing entries use the default
+`A`, `B`, … / `Y_0`, … names. Names use label notation with at most 32 printable
+characters (`MAX_PIN_NAME`). Reducing module ports removes deleted names.
+Modules widen in the editor and exports so their longest names never overlap.
 
 Node `colors` is an optional array of output colors in port order. There are no
 `value`, `truth_table` or `register` state fields. Unknown fields are rejected.

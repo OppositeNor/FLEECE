@@ -28,6 +28,12 @@ pub const GRID: f32 = 20.0;
 
 /// Largest supported display-only bus-width annotation.
 pub const MAX_BUS_WIDTH: usize = 1024;
+/// Maximum number of characters in a custom-module pin name.
+pub const MAX_PIN_NAME: usize = 32;
+
+fn valid_pin_name(name: &str) -> bool {
+    name.chars().count() <= MAX_PIN_NAME && !name.chars().any(char::is_control)
+}
 
 /// A bounded world-coordinate position; pan and zoom are not stored here.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -124,6 +130,14 @@ pub struct Node {
     /// Input inversion annotations in port order; omitted entries are not inverted.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub input_bubbles: Vec<bool>,
+    /// Custom-module input pin names in port order; empty, blank or omitted entries
+    /// use the default `A`, `B`, … names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub input_names: Vec<String>,
+    /// Custom-module output pin names in port order; empty, blank or omitted entries
+    /// use the default `Y_0`, `Y_1`, … names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub output_names: Vec<String>,
 }
 impl Node {
     /// Construct an unattached component with its catalog name and default ports.
@@ -146,6 +160,8 @@ impl Node {
             outputs,
             colors: vec![],
             input_bubbles: vec![],
+            input_names: vec![],
+            output_names: vec![],
         }
     }
     /// Interactive body size in world units. Export proportions are intentionally
@@ -158,7 +174,12 @@ impl Node {
             Point::new(180.0, 120.0 + self.outputs as f32 * GRID)
         } else if self.kind.module() {
             Point::new(
-                180.0,
+                if self.kind == Kind::Module {
+                    // Widen custom modules so long pin names never overlap.
+                    crate::drawing::editor_module_width(self)
+                } else {
+                    180.0
+                },
                 80.0_f32.max((self.inputs.max(self.outputs) + 1) as f32 * GRID),
             )
         } else if matches!(
@@ -196,8 +217,17 @@ impl Node {
             self.position.y + y,
         )
     }
-    /// Return the symbol annotation for a pin, including D/Q, CLK/RST and mux selectors.
+    /// Return the symbol annotation for a pin, including D/Q, CLK/RST, mux selectors
+    /// and custom-module names set with [`Node::set_port_name`].
     pub fn port_name(&self, output: bool, port: usize) -> String {
+        let names = if output {
+            &self.output_names
+        } else {
+            &self.input_names
+        };
+        if let Some(name) = names.get(port).filter(|name| !name.trim().is_empty()) {
+            return name.clone();
+        }
         match (self.kind, output, port) {
             (Kind::Register, false, port) if port == self.outputs => "CLK".into(),
             (Kind::Register, false, port) if port == self.outputs + 1 => "RST".into(),
@@ -246,6 +276,57 @@ impl Node {
         self.outputs = outputs;
         self.colors.truncate(outputs);
         self.input_bubbles.truncate(inputs);
+        self.input_names.truncate(inputs);
+        self.output_names.truncate(outputs);
+    }
+
+    /// Rename a custom-module pin. An empty or blank name restores the default name.
+    /// Long names widen the module body so input and output names never overlap.
+    /// Names use label notation, such as `Q_0` or `\bar{Q}`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the component is not a custom module, the pin is
+    /// outside its port range, or the name exceeds [`MAX_PIN_NAME`] printable
+    /// characters. The node is unchanged on failure.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use fleece::model::{Kind, Node, Point};
+    ///
+    /// let mut node = Node::new(1, Kind::Module, Point::default());
+    /// node.set_port_name(false, 1, "CLK").unwrap();
+    /// assert_eq!(node.port_name(false, 1), "CLK");
+    /// node.set_port_name(false, 1, "").unwrap();
+    /// assert_eq!(node.port_name(false, 1), "B");
+    /// assert!(Node::new(2, Kind::And, Point::default())
+    ///     .set_port_name(false, 0, "J")
+    ///     .is_err());
+    /// ```
+    pub fn set_port_name(&mut self, output: bool, port: usize, name: &str) -> Result<(), String> {
+        let count = if output { self.outputs } else { self.inputs };
+        if self.kind != Kind::Module || port >= count {
+            return Err("Pin names require an available custom-module pin.".into());
+        }
+        if !valid_pin_name(name) {
+            return Err(format!(
+                "Pin names must contain at most {MAX_PIN_NAME} printable characters."
+            ));
+        }
+        let names = if output {
+            &mut self.output_names
+        } else {
+            &mut self.input_names
+        };
+        if names.len() <= port {
+            names.resize(port + 1, String::new());
+        }
+        names[port] = name.into();
+        while names.last().is_some_and(String::is_empty) {
+            names.pop();
+        }
+        Ok(())
     }
 
     /// Resize register pins for a supported width of 1–8 bits.
@@ -1016,6 +1097,22 @@ impl Document {
             let reference = Node::new(1, n.kind, Point::default());
             if n.input_bubbles.len() > n.inputs || (!n.input_bubbles.is_empty() && !n.kind.gate()) {
                 return fail("Input bubbles require available logic-gate input pins.");
+            }
+            if (n.kind != Kind::Module && (!n.input_names.is_empty() || !n.output_names.is_empty()))
+                || n.input_names.len() > n.inputs
+                || n.output_names.len() > n.outputs
+            {
+                return fail("Pin names require available custom-module pins.");
+            }
+            if !n
+                .input_names
+                .iter()
+                .chain(&n.output_names)
+                .all(|name| valid_pin_name(name))
+            {
+                return Err(format!(
+                    "Pin names must contain at most {MAX_PIN_NAME} printable characters."
+                ));
             }
             if n.colors.len() > n.outputs {
                 return fail("A block has colors for unavailable output pins.");
