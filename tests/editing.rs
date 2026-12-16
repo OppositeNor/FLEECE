@@ -9,6 +9,43 @@ use fleece::{
 };
 
 #[test]
+fn gate_catalog_pairs_every_shape_with_one_plain_and_one_inverted_kind() {
+    let mut symbols = BTreeSet::new();
+    for kind in Kind::ALL {
+        let is_gate_group = kind.definition().group == ComponentGroup::Gates;
+        assert_eq!(kind.gate_symbol().is_some(), is_gate_group, "{kind:?}");
+        let Some(gate) = kind.gate_symbol() else {
+            assert_eq!(kind.with_output_inversion(true), None);
+            let mut node = Node::new(1, kind, Point::default());
+            if node.outputs > 0 {
+                assert!(node.set_bubble(true, 0, true).is_err());
+            }
+            continue;
+        };
+        assert!(
+            symbols.insert(format!("{:?}/{}", gate.shape, gate.inverted)),
+            "{kind:?} duplicates a gate symbol"
+        );
+        assert_eq!(kind.inverted_output(), gate.inverted);
+        let partner = kind.with_output_inversion(!gate.inverted).unwrap();
+        assert_eq!(partner.gate_symbol().unwrap().shape, gate.shape);
+        assert_eq!(partner.with_output_inversion(gate.inverted), Some(kind));
+
+        // Toggling the output bubble switches to the partner kind and back,
+        // keeping the input count and per-input bubbles.
+        let mut node = Node::new(1, kind, Point::default());
+        node.set_bubble(false, 0, true).unwrap();
+        node.set_bubble(true, 0, !gate.inverted).unwrap();
+        assert_eq!(node.kind, partner);
+        assert_eq!(node.bubble(true, 0), !gate.inverted);
+        assert!(node.bubble(false, 0));
+        node.set_bubble(true, 0, gate.inverted).unwrap();
+        assert_eq!(node.kind, kind);
+    }
+    assert_eq!(symbols.len(), 8);
+}
+
+#[test]
 fn both_renderers_draw_input_bubbles_and_bubbled_gates_export_to_png_and_svg() {
     let mut circuit = Circuit::empty();
     let id = circuit.add(Kind::And, Point::new(100.0, 100.0));
@@ -338,4 +375,57 @@ fn long_module_pin_names_widen_the_body_without_overlapping() {
         };
         assert!(left.1 < right.0, "pin names overlap: {left:?} {right:?}");
     }
+}
+
+#[test]
+fn catalog_pin_names_and_rename_capability_drive_ports_and_validation() {
+    for kind in Kind::ALL {
+        let definition = kind.definition();
+        let mut node = Node::new(1, kind, Point::default());
+        for (output, defaults) in [
+            (false, definition.input_names),
+            (true, definition.output_names),
+        ] {
+            for (port, name) in defaults.iter().enumerate() {
+                assert_eq!(node.port_name(output, port), *name, "{kind:?}");
+            }
+        }
+        let pin = if node.inputs > 0 {
+            (false, 0)
+        } else {
+            (true, 0)
+        };
+        assert_eq!(
+            node.set_port_name(pin.0, pin.1, "N").is_ok(),
+            kind.renamable_pins(),
+            "{kind:?}"
+        );
+        // Stored pin names on a kind without renamable pins are rejected on load.
+        let mut circuit = Circuit::empty();
+        let id = circuit.add(kind, Point::default());
+        circuit.node_mut(id).unwrap().input_names = vec!["N".into()];
+        circuit.node_mut(id).unwrap().output_names = vec!["N".into()];
+        let named_pins_valid = Document::new(circuit).validate().is_ok();
+        assert_eq!(
+            named_pins_valid,
+            kind.renamable_pins() && node.inputs > 0,
+            "{kind:?}"
+        );
+    }
+    let full_adder = Node::new(1, Kind::FullAdder, Point::default());
+    assert_eq!(full_adder.port_name(false, 2), "C_{in}");
+    assert_eq!(full_adder.port_name(true, 1), "C_{out}");
+    // Selector and register kinds derive names from their port rule.
+    let mut mux = Node::new(1, Kind::Mux, Point::default());
+    mux.resize_mux(2);
+    let names: Vec<_> = (0..mux.inputs)
+        .map(|port| mux.port_name(false, port))
+        .collect();
+    assert_eq!(names, ["D_0", "D_1", "D_2", "D_3", "S_0", "S_1"]);
+    assert_eq!(mux.port_name(true, 0), "Y_0");
+    let mut register = Node::new(1, Kind::Register, Point::default());
+    register.resize_register(1);
+    let names: Vec<_> = (0..3).map(|port| register.port_name(false, port)).collect();
+    assert_eq!(names, ["D", "CLK", "RST"]);
+    assert_eq!(register.port_name(true, 0), "Q");
 }

@@ -557,8 +557,14 @@ documents contain no simulation values.
 ## Extending the editor
 
 Register components in `src/model/components.rs`: add the kind to `Kind::ALL`
-and define its name, shortcut, group, default ports and variable-input capability
-in `Kind::definition`. The library groups components from that catalog, and
+and define its name, shortcut, group, default ports and `Ports` count rule
+in `Kind::definition`. Validation and the inspector's width controls read that rule. A `BodyLayout`
+(terminal, gate, block, register or joint) chooses the shared size and pin rules,
+which the editor and exports apply with separate proportions. Captions, fixed default
+pin names and whether users may rename pins are also catalog fields. Gates also name a `GateShape` and output inversion there;
+both renderers draw gate bodies, XOR back curves and bubbles from that shared
+description, and output-bubble toggling finds the paired kind through it. The
+library groups components from that catalog, and
 keyboard placement resolves the same shortcuts. Implement specialized pin names and symbols in the model and rendering modules as needed. Keep export
 geometry separate from interactive geometry.
 

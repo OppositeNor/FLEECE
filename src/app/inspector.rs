@@ -272,19 +272,20 @@ impl Editor {
                     .changed();
             }
         });
-        if node.kind.variable_inputs() && node.kind != Kind::Xor {
+        let ports = node.kind.ports();
+        if let Some(range) = ports.input_range() {
             let mut count = node.inputs;
             changed |= ui
-                .add(egui::Slider::new(&mut count, 2..=6).text("Inputs"))
+                .add(egui::Slider::new(&mut count, range.range()).text("Inputs"))
                 .changed();
             if count != node.inputs {
                 node.resize_ports(count, node.outputs);
             }
         }
-        if node.kind == Kind::Module {
+        if let Some(range) = ports.output_range() {
             let mut count = node.outputs;
             changed |= ui
-                .add(egui::Slider::new(&mut count, 1..=4).text("Outputs"))
+                .add(egui::Slider::new(&mut count, range.range()).text("Outputs"))
                 .changed();
             if count != node.outputs {
                 node.resize_ports(node.inputs, count);
@@ -292,9 +293,9 @@ impl Editor {
         }
         let old_select_bits = node.mux_select_bits();
         let mut select_bits = old_select_bits;
-        if node.kind == Kind::Mux {
+        if let Ports::Selector { bits } = ports {
             changed |= ui
-                .add(egui::Slider::new(&mut select_bits, 1..=3).text("Selection bits"))
+                .add(egui::Slider::new(&mut select_bits, bits.range()).text("Selection bits"))
                 .changed();
             ui.label(format!(
                 "{} data inputs · S₀ is the lowest selection bit",
@@ -303,13 +304,12 @@ impl Editor {
         }
         let old_bits = node.outputs;
         let mut register_bits = old_bits;
-        if node.kind == Kind::Register {
+        if let Ports::Register { bits } = ports {
             changed |= ui
-                .add(egui::Slider::new(&mut register_bits, 1..=8).text("Bits"))
+                .add(egui::Slider::new(&mut register_bits, bits.range()).text("Bits"))
                 .changed();
             ui.label("Set the number of data inputs and Q outputs shown on the component.");
         }
-
         ui.add_space(8.0);
         ui.label(RichText::new("PINS").small().weak());
         if node.kind.gate() {
@@ -327,7 +327,7 @@ impl Editor {
                     if output { "Out" } else { "In" },
                     node.port_name(output, port)
                 ));
-                if node.kind == Kind::Module {
+                if node.kind.renamable_pins() {
                     let names = if output {
                         &node.output_names
                     } else {
