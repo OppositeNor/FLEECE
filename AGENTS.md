@@ -45,6 +45,7 @@ Keep `Cargo.lock` committed and use `--locked` for reproducible builds.
 | `src/export.rs` | Export options, crop bounds and atomic PNG/SVG output |
 | `src/theme.rs`, `themes/` | Palette types, strict theme loading and embedded built-in templates |
 | `src/app.rs` | Editor state, document lifecycle, dirty tracking and top-level UI composition |
+| `src/app/tabs.rs` | Document tabs: per-tab state, switching, closing, the tab bar and quitting with unsaved tabs |
 | `src/app/canvas.rs`, `src/app/fsm.rs` | Logic-specific and FSM-specific canvas behavior |
 | `src/app/components.rs` | Collapsible per-pack component library, repeated placement and preview configuration |
 | `src/app/packs.rs` | Native pack folder, load order, pack import, Components menu and loaded-packs window |
@@ -160,8 +161,9 @@ bit toggling, pulses, register resets, generated truth tables or live overlays.
 There is no simulation engine or stored input/register signal state. Loading
 a document only parses and validates; it never changes labels, pins or data.
 
-The GUI checks external file changes once per second and reloads clean documents.
-It protects unsaved work; Ctrl+Shift+R explicitly reloads. Coordinate external
+The GUI checks the active tab's file once per second, and a tab when it becomes
+active, and reloads clean documents. It protects unsaved work; Ctrl+Shift+R
+explicitly reloads the active tab. Coordinate external
 edits with users who have unsaved changes. Never replace their work silently.
 
 ## Component and wire contracts
@@ -401,7 +403,20 @@ Input components do not show 0/1 value text on the canvas or in exports.
 ## FSM documents
 
 Startup opens an empty logic circuit. File → New has Logic Circuit and FSM
-choices. Programmatic clients use `Circuit::new_fsm()`; `examples/fsm.toml`
+choices and opens a new tab.
+
+Each document is a tab. The active tab's state lives in the ordinary `Editor`
+fields (`document`, `path`, `saved`, `history`, selection, …); `app/tabs.rs`
+stashes the per-document fields of inactive tabs in a `TabState` and swaps them
+on `switch_tab`, after finishing edits/drags and cancelling gestures with
+`set_mode`. A new per-document field must be added to `TabState`; global state
+(theme, preferences, catalog, clipboard, dialogs) stays in `Editor`. `dirty()`
+describes the active tab and `has_unsaved_changes()` all tabs; hosts use the
+latter before closing. Opening never asks: documents open in a new tab, reuse an
+untouched unnamed tab, or switch to the tab already showing the file. Closing a
+tab (`Pending::CloseTab`) asks only when that tab is unsaved, after making it
+active; quitting visits each unsaved tab. Host downloads remember their tab, so
+a late acknowledgement marks the tab that was sent. Programmatic clients use `Circuit::new_fsm()`; `examples/fsm.toml`
 is a complete editable example.
 Document validation, library edits and PNG/SVG output support FSMs.
 FSM condition/output strings are diagram annotations, not executable expressions.

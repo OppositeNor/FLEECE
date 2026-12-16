@@ -28,7 +28,8 @@ impl Editor {
             egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
                 ui.set_width(380.0);
                 ui.heading("Save your changes?");
-                ui.label("This document has unsaved changes.");
+                let title = self.tabs()[self.active_tab].title.clone();
+                ui.label(format!("{title} has unsaved changes."));
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     if ui.button("Save").clicked() {
@@ -264,6 +265,7 @@ impl Editor {
                     ("Shift+scroll", "Pan horizontally"),
                     ("F / Shift+L", "Fit / arrange states"),
                     ("Ctrl+N / Ctrl+S / Ctrl+O / Ctrl+E", "New / save / open / export"),
+                    ("Ctrl+W / Ctrl+Tab", "Close tab / next tab (Shift: previous)"),
                 ] { ui.horizontal(|ui| { ui.monospace(keys); ui.label(description); }); }
                 ui.label("Edit names, initial/final states, transition endpoints, conditions and outputs in the inspector. Conditions and outputs are annotations.");
                 if ui.button("Close").clicked() { self.help = false; }
@@ -337,6 +339,10 @@ impl Editor {
             ("Ctrl+N / O / S / Shift+S", "New / open / save / save as"),
             ("Ctrl+E", "Export circuit as PNG or SVG"),
             ("Ctrl+Shift+R", "Reload external changes"),
+            (
+                "Ctrl+W / Ctrl+Tab",
+                "Close tab / next tab (Shift: previous)",
+            ),
         ];
         let response = egui::Modal::new(egui::Id::unique("help")).show(ctx, |ui| {
             ui.set_width(580.0);

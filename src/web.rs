@@ -118,7 +118,7 @@ pub(super) fn transfers(editor: &mut Editor) {
             }
         }
     }
-    update_page(&editor.title(), editor.dirty());
+    update_page(&editor.title(), editor.has_unsaved_changes());
     if let Ok(text) = editor.external_settings() {
         SETTINGS.with_borrow_mut(|cached| {
             if cached.as_ref() != Some(&text) {
