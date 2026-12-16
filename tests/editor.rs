@@ -2915,7 +2915,7 @@ fn pasted_pack_components_reuse_the_documents_definition_of_their_id() {
 }
 
 #[test]
-fn collapsed_component_packs_keep_their_shortcuts_in_load_order() {
+fn collapsed_component_packs_keep_their_shortcuts_and_shared_shortcuts_cycle() {
     let directory = tempfile::tempdir().unwrap();
     let components = directory.path().join("components");
     for (pack, name) in [("cpu", "CPU parts"), ("extra", "Extra parts")] {
@@ -2975,10 +2975,6 @@ fn collapsed_component_packs_keep_their_shortcuts_in_load_order() {
     toggle(&mut harness, "Default (built-in)");
     assert!(!visible(&harness, "NAND"));
     assert!(visible(&harness, "CPU parts ALU"));
-    assert!(
-        visible(&harness, "(J off)"),
-        "the later pack's shortcut is disabled"
-    );
     harness.frame(vec![Event::PointerMoved(
         harness.screen(Point::new(100.0, 100.0)),
     )]);
@@ -2996,12 +2992,15 @@ fn collapsed_component_packs_keep_their_shortcuts_in_load_order() {
     harness.frame(vec![Event::PointerMoved(
         harness.screen(Point::new(300.0, 300.0)),
     )]);
-    harness.key(Key::J, Modifiers::NONE);
-    harness.click(Point::new(300.0, 300.0), Modifiers::NONE);
-    let placed = harness.editor.document.circuit.nodes.last().unwrap().kind;
-    assert_eq!(placed.id, "cpu/alu");
+    // Both packs use J: pressing it again while placing cycles through them.
+    for (x, expected) in [(300.0, "cpu/alu"), (450.0, "extra/alu"), (600.0, "cpu/alu")] {
+        harness.key(Key::J, Modifiers::NONE);
+        harness.click(Point::new(x, 300.0), Modifiers::NONE);
+        let placed = harness.editor.document.circuit.nodes.last().unwrap().kind;
+        assert_eq!(placed.id, expected);
+    }
 
-    // Moving the extra pack first hands it the shortcut.
+    // Moving the extra pack first puts it first in the cycle.
     harness
         .editor
         .set_component_pack_order(vec!["extra".into(), "cpu".into()])

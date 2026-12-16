@@ -30,7 +30,7 @@ Keep `Cargo.lock` committed and use `--locked` for reproducible builds.
 | `src/model.rs` | Circuit/document types, connectivity, validation, serialization and atomic writes |
 | `components/default/` | Default component pack: one TOML definition per component plus `component.lock.toml`, embedded at build time |
 | `src/model/components.rs` | `ComponentDefinition` (name, shortcut, group, symbol, ports, caption, pin names), validation and the `Kind` registry handle |
-| `src/model/packs.rs` | Pack lock files, pack loading rules and the ordered `Catalog` with shortcut ownership |
+| `src/model/packs.rs` | Pack lock files, pack loading rules and the ordered `Catalog` with shortcut cycles |
 | `src/model/layout.rs` | Body size and pin placement per `BodyLayout`, with editor metrics; export metrics live in `drawing.rs` |
 | `src/model/attachment.rs` | Transactional pin attachment to coincident wires/joints after placement/movement |
 | `src/model/routing.rs` | Orthogonal routes, route controls, joint splicing and wire bus metadata edits |
@@ -202,8 +202,11 @@ fails; unlisted files produce warnings. Without a lock, every `*.toml` file
 containing `component_version` is loaded and invalid ones produce warnings.
 Component files start with `component_version = 1` and use pack-local IDs;
 the stored ID is `pack/id` (bare for the default pack). The `Catalog` keeps an
-explicit load order, default first: it decides library order and which pack
-owns a shortcut when several declare it (`Catalog::shortcut_owners`). Collapsing
+explicit load order, default first: it decides library order and the order of
+`Catalog::shortcut_cycle`. Components may share a shortcut: pressing it places
+the first, and pressing it again while placing one of them moves to the next,
+wrapping around (A → B → C → A). Esc or another component restarts at the
+first. Collapsing
 a pack in the library does not disable its shortcuts. Native packs live in
 `components/` beside `config.toml` with the order in `components/load-order.toml`;
 browser packs and their order live in browser preferences. Components → Loaded

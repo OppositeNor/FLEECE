@@ -16,7 +16,7 @@ pub(super) fn configure_placement(node: &mut Node, inputs: usize) {
 
 impl Editor {
     /// Buttons for one pack's placeable components, grouped by library category.
-    fn pack_library(&mut self, ui: &mut egui::Ui, pack: &ComponentPack, shortcuts: &[Kind]) {
+    fn pack_library(&mut self, ui: &mut egui::Ui, pack: &ComponentPack) {
         for group in ComponentGroup::LIBRARY {
             let kinds: Vec<Kind> = pack
                 .kinds
@@ -42,24 +42,19 @@ impl Editor {
             }
             for kind in kinds {
                 let selected = self.placing == Some(kind);
-                // A shortcut taken by an earlier pack is shown as disabled.
-                let active = kind.shortcut.is_empty() || shortcuts.contains(&kind);
-                let shortcut = if active {
-                    kind.shortcut.to_owned()
-                } else {
-                    format!("({} off)", kind.shortcut)
-                };
+                let shared = self.catalog.shortcut_cycle(&kind.shortcut).len();
                 let mut response = ui
                     .add_sized(
                         [ui.available_width(), 30.0],
-                        egui::Button::new(format!("{:<17}  {}", kind.name, shortcut))
+                        egui::Button::new(format!("{:<17}  {}", kind.name, kind.shortcut))
                             .selected(selected),
                     )
                     .on_hover_text(&kind.id);
-                if !active {
-                    response = response.on_hover_text(
-                        "This shortcut is disabled because another component uses it.",
-                    );
+                if shared > 1 {
+                    response = response.on_hover_text(format!(
+                        "{} components use {}; press it again to cycle through them.",
+                        shared, kind.shortcut
+                    ));
                 }
                 if response.clicked() {
                     self.start_placing(kind);
@@ -146,7 +141,6 @@ impl Editor {
         ui.separator();
         egui::ScrollArea::vertical().show(ui, |ui| {
             let packs: Vec<ComponentPack> = self.catalog.packs().to_vec();
-            let shortcuts = self.catalog.shortcut_owners();
             for pack in &packs {
                 // Collapsing a pack only hides its buttons; shortcuts still work.
                 let header = if pack.read_only {
@@ -157,7 +151,7 @@ impl Editor {
                 let response = egui::CollapsingHeader::new(RichText::new(header).strong())
                     .id_salt(("component_pack", &pack.id))
                     .default_open(true)
-                    .show(ui, |ui| self.pack_library(ui, pack, &shortcuts));
+                    .show(ui, |ui| self.pack_library(ui, pack));
                 if !pack.warnings.is_empty() {
                     response
                         .header_response

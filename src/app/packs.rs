@@ -288,14 +288,6 @@ impl Editor {
         }
         catalog.set_order(&order);
         problems.extend(failures.iter().map(|failure| failure.error.clone()));
-        for kind in catalog.shortcut_conflicts() {
-            problems.push(format!(
-                "{} ({}) shortcut {} is disabled because an earlier pack uses it.",
-                kind.name,
-                kind.pack(),
-                kind.shortcut
-            ));
-        }
         let count = catalog.packs().len() - 1;
         self.catalog = catalog;
         self.pack_failures = failures;
@@ -710,18 +702,21 @@ mod tests {
         ));
         editor.reload_component_packs();
         assert_eq!(editor.component_pack_order(), ["beta", "alpha"]);
-        // beta loads first, so it keeps the shared Shift+U shortcut.
-        assert_eq!(
-            editor.catalog.shortcut_owners().last().unwrap().id,
-            "beta/alu"
-        );
+        // beta loads first, so the shared Shift+U shortcut reaches it first.
+        let cycle = |editor: &Editor| -> Vec<String> {
+            let shortcut = editor.catalog.library().last().unwrap().shortcut.clone();
+            editor
+                .catalog
+                .shortcut_cycle(&shortcut)
+                .iter()
+                .map(|kind| kind.id.clone())
+                .collect()
+        };
+        assert_eq!(cycle(&editor), ["beta/alu", "alpha/alu"]);
         editor.move_component_pack("alpha", true);
         assert_eq!(editor.component_pack_order(), ["alpha", "beta"]);
         assert_eq!(store.load().order, ["alpha", "beta"]);
-        assert_eq!(
-            editor.catalog.shortcut_owners().last().unwrap().id,
-            "alpha/alu"
-        );
+        assert_eq!(cycle(&editor), ["alpha/alu", "beta/alu"]);
         assert_eq!(editor.pack_failures.len(), 1);
     }
 }

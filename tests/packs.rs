@@ -285,7 +285,7 @@ fn documents_reject_conflicting_or_invalid_embedded_definitions() {
 }
 
 #[test]
-fn catalog_keeps_the_default_pack_first_and_its_shortcuts_authoritative() {
+fn catalog_keeps_the_default_pack_first_and_cycles_shared_shortcuts_in_load_order() {
     let mut catalog = Catalog::default();
     let clash = component("adder", "Adder", "shortcut = \"A\"\n");
     let free = component("alu", "ALU", "shortcut = \"Shift+L\"\n");
@@ -312,25 +312,27 @@ fn catalog_keeps_the_default_pack_first_and_its_shortcuts_authoritative() {
     let ids = |catalog: &Catalog| -> Vec<String> {
         catalog.packs().iter().map(|pack| pack.id.clone()).collect()
     };
-    let conflicts = |catalog: &Catalog| -> Vec<&str> {
+    let cycle = |catalog: &Catalog, shortcut: &str| -> Vec<String> {
         catalog
-            .shortcut_conflicts()
+            .shortcut_cycle(shortcut)
             .iter()
-            .map(|kind| kind.definition().id.as_str())
+            .map(|kind| kind.id.clone())
             .collect()
     };
     // Packs load in insertion order until an explicit order is set.
     assert_eq!(ids(&catalog), ["default", "cpu", "alpha"]);
-    assert!(catalog.shortcut_owners().contains(&Kind::AND));
-    assert_eq!(conflicts(&catalog), ["alpha/adder"]);
-    // Load order decides which pack keeps a contested shortcut.
+    // Shared shortcuts cycle with the default component first.
+    assert_eq!(cycle(&catalog, "A"), ["and", "alpha/adder"]);
+    assert!(cycle(&catalog, "").is_empty());
+    // Load order decides the cycle order of a shared shortcut.
     let cpu = ComponentPack::from_files("cpu", [("alu.toml", free.as_str())]).unwrap();
     catalog.insert(cpu).unwrap();
-    assert_eq!(conflicts(&catalog), ["alpha/adder", "alpha/alu"]);
+    assert_eq!(cycle(&catalog, "Shift+L"), ["cpu/alu", "alpha/alu"]);
     catalog.set_order(&["alpha".into()]);
     assert_eq!(catalog.order(), ["alpha", "cpu"]);
     assert_eq!(ids(&catalog)[0], "default");
-    assert_eq!(conflicts(&catalog), ["alpha/adder", "cpu/alu"]);
+    assert_eq!(cycle(&catalog, "Shift+L"), ["alpha/alu", "cpu/alu"]);
+    assert_eq!(cycle(&catalog, "A"), ["and", "alpha/adder"]);
     catalog.set_order(&["missing".into()]);
     assert_eq!(catalog.order(), ["alpha", "cpu"]); // unlisted packs sort by ID
     assert!(catalog.find("alpha/alu").is_some());

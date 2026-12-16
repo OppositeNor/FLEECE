@@ -107,32 +107,48 @@ fn bound_action(ctx: &egui::Context, bindings: &[Binding]) -> Option<Action> {
     })
 }
 
-/// The library and keyboard both read the component catalog. Exact shifted
-/// bindings take precedence over unshifted bindings, which allow a
-/// Shift fallback (e.g. Shift+I still places an input).
+/// Component placed by a pressed shortcut, if any.
 ///
-/// `kinds` are the catalog's shortcut owners, so components in collapsed library
-/// sections still respond and default-pack shortcuts cannot be overridden.
-fn component_shortcut(ctx: &egui::Context, kinds: &[Kind]) -> Option<Kind> {
-    ctx.input(|input| {
+/// The library and keyboard both read the component catalog. Exact shifted
+/// shortcuts take precedence over unshifted ones, which allow a Shift fallback
+/// (e.g. Shift+I still places an input). Components in collapsed library
+/// sections still respond. When several components share the shortcut,
+/// pressing it while placing one of them moves to the next in load order.
+fn component_shortcut(
+    ctx: &egui::Context,
+    catalog: &Catalog,
+    placing: Option<Kind>,
+) -> Option<Kind> {
+    let shortcut = ctx.input(|input| {
         if input.modifiers.command || input.modifiers.alt {
             return None;
         }
-        let lookup = |shifted: bool| {
-            kinds.iter().copied().find(|kind| {
+        let pressed = |shifted: bool| {
+            catalog.library().find_map(|kind| {
                 let shortcut = kind.definition().shortcut.as_str();
                 let key = shortcut.strip_prefix("Shift+");
-                key.is_some() == shifted
+                (key.is_some() == shifted
                     && Key::from_name(key.unwrap_or(shortcut))
-                        .is_some_and(|key| input.key_pressed(key))
+                        .is_some_and(|key| input.key_pressed(key)))
+                .then_some(shortcut)
             })
         };
         if input.modifiers.shift {
-            lookup(true).or_else(|| lookup(false))
+            pressed(true).or_else(|| pressed(false))
         } else {
-            lookup(false)
+            pressed(false)
         }
-    })
+    })?;
+    next_in_cycle(&catalog.shortcut_cycle(shortcut), placing)
+}
+
+/// The component after `current` in a shortcut cycle, wrapping around; the
+/// first component when `current` is not in the cycle.
+fn next_in_cycle(cycle: &[Kind], current: Option<Kind>) -> Option<Kind> {
+    let next = current
+        .and_then(|current| cycle.iter().position(|&kind| kind == current))
+        .map_or(0, |index| (index + 1) % cycle.len());
+    cycle.get(next).copied()
 }
 
 impl Editor {
@@ -309,7 +325,7 @@ impl Editor {
             self.place(true);
             return;
         }
-        if let Some(kind) = component_shortcut(ctx, &self.catalog.shortcut_owners()) {
+        if let Some(kind) = component_shortcut(ctx, &self.catalog, self.placing) {
             self.start_placing(kind);
         }
     }
@@ -334,4 +350,24 @@ pub(super) fn arrow_delta(ctx: &egui::Context) -> Point {
             },
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_shortcuts_cycle_and_wrap_around() {
+        let cycle = [Kind::AND, Kind::OR, Kind::XOR];
+        assert_eq!(next_in_cycle(&cycle, None), Some(Kind::AND));
+        assert_eq!(next_in_cycle(&cycle, Some(Kind::MUX)), Some(Kind::AND));
+        assert_eq!(next_in_cycle(&cycle, Some(Kind::AND)), Some(Kind::OR));
+        assert_eq!(next_in_cycle(&cycle, Some(Kind::OR)), Some(Kind::XOR));
+        assert_eq!(next_in_cycle(&cycle, Some(Kind::XOR)), Some(Kind::AND));
+        assert_eq!(
+            next_in_cycle(&[Kind::AND], Some(Kind::AND)),
+            Some(Kind::AND)
+        );
+        assert_eq!(next_in_cycle(&[], Some(Kind::AND)), None);
+    }
 }
