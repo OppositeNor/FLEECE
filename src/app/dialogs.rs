@@ -607,8 +607,10 @@ impl Editor {
 /// Navigate to the folder typed in the path field.
 ///
 /// A leading `~` names the home folder. A path to an existing file, or to a
-/// new file with an extension in an existing folder, opens that folder and
-/// takes the file name, except when choosing a pack folder.
+/// new file whose extension the dialog accepts (`.toml`, or `.png`/`.svg` for
+/// export) in an existing folder, opens that folder and takes the file name,
+/// except when choosing a pack folder. Other missing paths, including folder
+/// names with dots such as `v1.2`, are reported as missing folders.
 fn go_to_location(dialog: &mut FileDialog) {
     let text = dialog.directory_text.trim();
     let path = match text.strip_prefix('~') {
@@ -624,7 +626,14 @@ fn go_to_location(dialog: &mut FileDialog) {
         }
         _ => PathBuf::from(text),
     };
-    let names_file = path.is_file() || (!path.is_dir() && path.extension().is_some());
+    let new_file = || {
+        !path.exists()
+            && path
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| supported_file(dialog.mode, extension))
+    };
+    let names_file = path.is_file() || new_file();
     let file = (dialog.mode != FileMode::Pack && names_file)
         .then(|| Some((path.parent()?.to_path_buf(), path.file_name()?.to_owned())))
         .flatten()
@@ -714,6 +723,26 @@ mod tests {
         }
 
         // A misspelled folder is an error, not a file name; nothing changes.
+        // That includes folder names with dots, and extensions the mode rejects.
+        for missing in ["hw7.final", "v1.2", "new.toml"] {
+            let missing = sub.with_file_name(missing);
+            let typed = dialog(
+                FileMode::Export,
+                root.path(),
+                &missing.display().to_string(),
+            );
+            assert_eq!(typed.directory, root.path(), "{}", missing.display());
+            assert!(!typed.location_error.is_empty());
+        }
+        let typed = dialog(
+            FileMode::Save,
+            root.path(),
+            &sub.join("new.toml").display().to_string(),
+        );
+        assert_eq!(
+            (typed.directory.as_path(), typed.name.as_str()),
+            (sub.as_path(), "new.toml")
+        );
         let missing = sub.with_file_name("hw7");
         let typed = dialog(
             FileMode::Export,
