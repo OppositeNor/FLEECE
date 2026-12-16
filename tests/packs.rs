@@ -333,6 +333,18 @@ fn catalog_keeps_the_default_pack_first_and_cycles_shared_shortcuts_in_load_orde
     assert_eq!(ids(&catalog)[0], "default");
     assert_eq!(cycle(&catalog, "Shift+L"), ["alpha/alu", "cpu/alu"]);
     assert_eq!(cycle(&catalog, "A"), ["and", "alpha/adder"]);
+    // Letter case does not split a cycle: `j` and `J` are the same key.
+    let lower = component("lower", "Lower", "shortcut = \"Shift+l\"\n");
+    catalog
+        .insert(ComponentPack::from_files("zeta", [("lower.toml", lower.as_str())]).unwrap())
+        .unwrap();
+    assert_eq!(
+        cycle(&catalog, "Shift+L"),
+        ["alpha/alu", "cpu/alu", "zeta/lower"]
+    );
+    assert_eq!(cycle(&catalog, "Shift+l"), cycle(&catalog, "Shift+L"));
+    assert!(!cycle(&catalog, "L").contains(&"zeta/lower".to_owned()));
+    assert!(catalog.remove("zeta"));
     catalog.set_order(&["missing".into()]);
     assert_eq!(catalog.order(), ["alpha", "cpu"]); // unlisted packs sort by ID
     assert!(catalog.find("alpha/alu").is_some());

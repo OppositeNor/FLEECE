@@ -332,7 +332,8 @@ impl Catalog {
             .find(|kind| kind.id == id)
     }
 
-    /// Placeable components using `shortcut`, in load order.
+    /// Placeable components using `shortcut`, in load order. Letters match
+    /// regardless of case, as the keyboard does (`J`, `j`); `Shift+` must match.
     ///
     /// Components may share a shortcut. Pressing it places the first one, and
     /// pressing it again while placing one of them moves to the next, wrapping
@@ -346,6 +347,8 @@ impl Catalog {
     ///
     /// let catalog = Catalog::default();
     /// assert_eq!(catalog.shortcut_cycle("A"), [Kind::AND]);
+    /// assert_eq!(catalog.shortcut_cycle("a"), [Kind::AND]);
+    /// assert_eq!(catalog.shortcut_cycle("Shift+A"), [Kind::NAND]);
     /// assert!(catalog.shortcut_cycle("").is_empty());
     /// ```
     pub fn shortcut_cycle(&self, shortcut: &str) -> Vec<Kind> {
@@ -353,7 +356,7 @@ impl Catalog {
             return Vec::new();
         }
         self.library()
-            .filter(|kind| kind.shortcut == shortcut)
+            .filter(|kind| kind.shortcut.eq_ignore_ascii_case(shortcut))
             .collect()
     }
 
