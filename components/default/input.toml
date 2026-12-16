@@ -1,0 +1,8 @@
+component_version = 1
+id = "input"
+name = "Input"
+shortcut = "I"
+group = "terminals"
+symbol = "input"
+inputs = 0
+outputs = 1

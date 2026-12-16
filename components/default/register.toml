@@ -1,0 +1,10 @@
+component_version = 1
+id = "register"
+name = "D-flip-flop"
+shortcut = "Shift+D"
+group = "modules"
+symbol = "register"
+inputs = 4
+outputs = 2
+ports = { rule = "register", bits = { min = 1, max = 8 } }
+caption = "DFF"

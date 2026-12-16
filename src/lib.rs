@@ -10,8 +10,8 @@
 //! use fleece::model::{Circuit, Document, Endpoint, Kind, Point};
 //!
 //! let mut circuit = Circuit::empty();
-//! let input = circuit.add(Kind::Input, Point::new(40.0, 40.0));
-//! let output = circuit.add(Kind::Output, Point::new(300.0, 40.0));
+//! let input = circuit.add(Kind::INPUT, Point::new(40.0, 40.0));
+//! let output = circuit.add(Kind::OUTPUT, Point::new(300.0, 40.0));
 //! circuit.connect(Endpoint { node: input, port: 0 },
 //!                 Endpoint { node: output, port: 0 })?;
 //! let document = Document::new(circuit);

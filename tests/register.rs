@@ -6,9 +6,9 @@ fn pin(node: u64, port: usize) -> Endpoint {
 
 fn fixture() -> (Circuit, u64, u64, u64) {
     let mut circuit = Circuit::empty();
-    let data = circuit.add(Kind::Input, Point::new(40.0, 40.0));
-    let clock = circuit.add(Kind::Input, Point::new(40.0, 200.0));
-    let register = circuit.add(Kind::Register, Point::new(300.0, 40.0));
+    let data = circuit.add(Kind::INPUT, Point::new(40.0, 40.0));
+    let clock = circuit.add(Kind::INPUT, Point::new(40.0, 200.0));
+    let register = circuit.add(Kind::REGISTER, Point::new(300.0, 40.0));
     circuit.resize_register(register, 2).unwrap();
     circuit.connect(pin(data, 0), pin(register, 0)).unwrap();
     circuit.connect(pin(clock, 0), pin(register, 2)).unwrap();
@@ -18,7 +18,7 @@ fn fixture() -> (Circuit, u64, u64, u64) {
 #[test]
 fn resizing_preserves_clock_and_reset_wiring_and_prunes_removed_data_bits() {
     let (mut circuit, _, clock, register) = fixture();
-    let reset = circuit.add(Kind::Input, Point::new(40.0, 300.0));
+    let reset = circuit.add(Kind::INPUT, Point::new(40.0, 300.0));
     circuit.connect(pin(reset, 0), pin(register, 3)).unwrap();
     circuit.resize_register(register, 4).unwrap();
     assert!(
@@ -82,9 +82,9 @@ fn register_width_colors_and_wires_roundtrip_and_undo() {
 #[test]
 fn register_feedback_and_module_layout_remain_diagram_properties() {
     let mut circuit = Circuit::empty();
-    let register = circuit.add(Kind::Register, Point::default());
-    let gate = circuit.add(Kind::Not, Point::new(300.0, 0.0));
-    let output = circuit.add(Kind::Output, Point::new(600.0, 0.0));
+    let register = circuit.add(Kind::REGISTER, Point::default());
+    let gate = circuit.add(Kind::NOT, Point::new(300.0, 0.0));
+    let output = circuit.add(Kind::OUTPUT, Point::new(600.0, 0.0));
     circuit.connect(pin(register, 0), pin(gate, 0)).unwrap();
     circuit.connect(pin(gate, 0), pin(register, 0)).unwrap();
     circuit.connect(pin(register, 0), pin(output, 0)).unwrap();

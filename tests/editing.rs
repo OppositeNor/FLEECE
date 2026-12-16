@@ -11,10 +11,10 @@ use fleece::{
 #[test]
 fn gate_catalog_pairs_every_shape_with_one_plain_and_one_inverted_kind() {
     let mut symbols = BTreeSet::new();
-    for kind in Kind::ALL {
-        let is_gate_group = kind.definition().group == ComponentGroup::Gates;
-        assert_eq!(kind.gate_symbol().is_some(), is_gate_group, "{kind:?}");
-        let Some(gate) = kind.gate_symbol() else {
+    for kind in Kind::defaults().filter(|kind| kind.group != ComponentGroup::Internal) {
+        let is_gate_group = kind.group == ComponentGroup::Gates;
+        assert_eq!(kind.gate().is_some(), is_gate_group, "{kind:?}");
+        let Some(gate) = kind.gate() else {
             assert_eq!(kind.with_output_inversion(true), None);
             let mut node = Node::new(1, kind, Point::default());
             if node.outputs > 0 {
@@ -26,9 +26,9 @@ fn gate_catalog_pairs_every_shape_with_one_plain_and_one_inverted_kind() {
             symbols.insert(format!("{:?}/{}", gate.shape, gate.inverted)),
             "{kind:?} duplicates a gate symbol"
         );
-        assert_eq!(kind.inverted_output(), gate.inverted);
+        assert_eq!(kind.inverted, gate.inverted);
         let partner = kind.with_output_inversion(!gate.inverted).unwrap();
-        assert_eq!(partner.gate_symbol().unwrap().shape, gate.shape);
+        assert_eq!(partner.gate().unwrap().shape, gate.shape);
         assert_eq!(partner.with_output_inversion(gate.inverted), Some(kind));
 
         // Toggling the output bubble switches to the partner kind and back,
@@ -48,7 +48,7 @@ fn gate_catalog_pairs_every_shape_with_one_plain_and_one_inverted_kind() {
 #[test]
 fn both_renderers_draw_input_bubbles_and_bubbled_gates_export_to_png_and_svg() {
     let mut circuit = Circuit::empty();
-    let id = circuit.add(Kind::And, Point::new(100.0, 100.0));
+    let id = circuit.add(Kind::AND, Point::new(100.0, 100.0));
     circuit
         .node_mut(id)
         .unwrap()
@@ -95,7 +95,7 @@ fn both_renderers_draw_input_bubbles_and_bubbled_gates_export_to_png_and_svg() {
 #[test]
 fn paste_preserves_register_ports_and_rejects_invalid_or_out_of_bounds_fragments() {
     let mut fragment = Circuit::empty();
-    let register = fragment.add(Kind::Register, Point::new(100.0, 100.0));
+    let register = fragment.add(Kind::REGISTER, Point::new(100.0, 100.0));
     fragment.resize_register(register, 3).unwrap();
     let mut target = Circuit::half_adder();
     let selected = target
@@ -125,7 +125,7 @@ fn paste_preserves_register_ports_and_rejects_invalid_or_out_of_bounds_fragments
     assert_eq!(target, before);
     let mut full = Circuit::empty();
     for _ in 0..1000 {
-        full.add(Kind::Input, Point::default());
+        full.add(Kind::INPUT, Point::default());
     }
     let before = full.clone();
     assert!(
@@ -143,8 +143,8 @@ fn regular_wires_have_at_most_one_turn_in_either_direction_and_preserve_the_flag
         Point::new(600.0, 200.0),
     ] {
         let mut c = Circuit::empty();
-        c.add(Kind::Input, Point::new(100.0, 200.0));
-        c.add(Kind::Output, destination);
+        c.add(Kind::INPUT, Point::new(100.0, 200.0));
+        c.add(Kind::OUTPUT, destination);
         c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
             .unwrap();
         for horizontal_first in [false, true] {
@@ -202,14 +202,14 @@ fn editor_and_exports_use_neutral_ink_and_explicit_wire_colors() {
 fn automatic_labels_number_inputs_and_outputs_independently_and_allow_duplicates() {
     let mut circuit = Circuit::empty();
     for (kind, label) in [
-        (Kind::And, "AND"),
-        (Kind::Input, "Input 1"),
-        (Kind::Register, "D-flip-flop"),
-        (Kind::Output, "Output 1"),
-        (Kind::Input, "Input 2"),
-        (Kind::And, "AND"),
-        (Kind::Output, "Output 2"),
-        (Kind::Module, "Custom module"),
+        (Kind::AND, "AND"),
+        (Kind::INPUT, "Input 1"),
+        (Kind::REGISTER, "D-flip-flop"),
+        (Kind::OUTPUT, "Output 1"),
+        (Kind::INPUT, "Input 2"),
+        (Kind::AND, "AND"),
+        (Kind::OUTPUT, "Output 2"),
+        (Kind::MODULE, "Custom module"),
     ] {
         let id = circuit.add(kind, Point::default());
         assert_eq!(circuit.node(id).unwrap().label, label);
@@ -235,7 +235,7 @@ fn automatic_labels_number_inputs_and_outputs_independently_and_allow_duplicates
 #[test]
 fn custom_module_pin_names_render_persist_copy_and_reject_invalid_values() {
     let mut circuit = Circuit::empty();
-    let id = circuit.add(Kind::Module, Point::new(100.0, 100.0));
+    let id = circuit.add(Kind::MODULE, Point::new(100.0, 100.0));
     let node = circuit.node_mut(id).unwrap();
     node.resize_ports(3, 2);
     node.set_port_name(false, 1, "CLK").unwrap();
@@ -258,7 +258,7 @@ fn custom_module_pin_names_render_persist_copy_and_reject_invalid_values() {
     );
     assert!(node.set_port_name(false, 0, "a\nb").is_err());
     assert_eq!(*node, before);
-    let mut gate = Node::new(9, Kind::And, Point::default());
+    let mut gate = Node::new(9, Kind::AND, Point::default());
     assert!(gate.set_port_name(false, 0, "J").is_err());
 
     let editor = build_editor_scene(&circuit, &Theme::load_reference("vscode").unwrap().canvas);
@@ -287,7 +287,7 @@ fn custom_module_pin_names_render_persist_copy_and_reject_invalid_values() {
     assert_eq!(Document::from_toml(&text).unwrap(), saved);
     // Documents without pin names keep loading and omit the fields.
     let mut plain = Circuit::empty();
-    plain.add(Kind::Module, Point::default());
+    plain.add(Kind::MODULE, Point::default());
     assert!(!Document::new(plain).to_toml().unwrap().contains("_names"));
 
     let copy = circuit.selection(&BTreeSet::from([id]));
@@ -315,7 +315,7 @@ fn custom_module_pin_names_render_persist_copy_and_reject_invalid_values() {
         |node| node.input_names = vec!["a\tb".into()],
         |node| {
             // An otherwise valid 2:1 multiplexer cannot carry module pin names.
-            node.kind = Kind::Mux;
+            node.kind = Kind::MUX;
             node.outputs = 1;
             node.output_names.clear();
         },
@@ -330,7 +330,7 @@ fn custom_module_pin_names_render_persist_copy_and_reject_invalid_values() {
 #[test]
 fn long_module_pin_names_widen_the_body_without_overlapping() {
     let mut circuit = Circuit::empty();
-    let id = circuit.add(Kind::Module, Point::new(100.0, 100.0));
+    let id = circuit.add(Kind::MODULE, Point::new(100.0, 100.0));
     let short = circuit.node(id).unwrap().clone();
     let node = circuit.node_mut(id).unwrap();
     let long = "W".repeat(MAX_PIN_NAME);
@@ -379,12 +379,12 @@ fn long_module_pin_names_widen_the_body_without_overlapping() {
 
 #[test]
 fn catalog_pin_names_and_rename_capability_drive_ports_and_validation() {
-    for kind in Kind::ALL {
+    for kind in Kind::defaults().filter(|kind| kind.group != ComponentGroup::Internal) {
         let definition = kind.definition();
         let mut node = Node::new(1, kind, Point::default());
         for (output, defaults) in [
-            (false, definition.input_names),
-            (true, definition.output_names),
+            (false, &definition.input_names),
+            (true, &definition.output_names),
         ] {
             for (port, name) in defaults.iter().enumerate() {
                 assert_eq!(node.port_name(output, port), *name, "{kind:?}");
@@ -397,7 +397,7 @@ fn catalog_pin_names_and_rename_capability_drive_ports_and_validation() {
         };
         assert_eq!(
             node.set_port_name(pin.0, pin.1, "N").is_ok(),
-            kind.renamable_pins(),
+            kind.renamable_pins,
             "{kind:?}"
         );
         // Stored pin names on a kind without renamable pins are rejected on load.
@@ -408,22 +408,22 @@ fn catalog_pin_names_and_rename_capability_drive_ports_and_validation() {
         let named_pins_valid = Document::new(circuit).validate().is_ok();
         assert_eq!(
             named_pins_valid,
-            kind.renamable_pins() && node.inputs > 0,
+            kind.renamable_pins && node.inputs > 0,
             "{kind:?}"
         );
     }
-    let full_adder = Node::new(1, Kind::FullAdder, Point::default());
+    let full_adder = Node::new(1, Kind::FULL_ADDER, Point::default());
     assert_eq!(full_adder.port_name(false, 2), "C_{in}");
     assert_eq!(full_adder.port_name(true, 1), "C_{out}");
     // Selector and register kinds derive names from their port rule.
-    let mut mux = Node::new(1, Kind::Mux, Point::default());
+    let mut mux = Node::new(1, Kind::MUX, Point::default());
     mux.resize_mux(2);
     let names: Vec<_> = (0..mux.inputs)
         .map(|port| mux.port_name(false, port))
         .collect();
     assert_eq!(names, ["D_0", "D_1", "D_2", "D_3", "S_0", "S_1"]);
     assert_eq!(mux.port_name(true, 0), "Y_0");
-    let mut register = Node::new(1, Kind::Register, Point::default());
+    let mut register = Node::new(1, Kind::REGISTER, Point::default());
     register.resize_register(1);
     let names: Vec<_> = (0..3).map(|port| register.port_name(false, port)).collect();
     assert_eq!(names, ["D", "CLK", "RST"]);

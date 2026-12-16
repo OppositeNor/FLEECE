@@ -1,0 +1,8 @@
+component_version = 1
+id = "xor"
+name = "XOR"
+shortcut = "X"
+group = "gates"
+symbol = "xor"
+inputs = 2
+outputs = 1

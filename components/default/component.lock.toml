@@ -1,0 +1,22 @@
+lock_version = 1
+name = "Default"
+components = [
+    "input.toml",
+    "output.toml",
+    "and.toml",
+    "or.toml",
+    "not.toml",
+    "nand.toml",
+    "nor.toml",
+    "xor.toml",
+    "xnor.toml",
+    "buffer.toml",
+    "high.toml",
+    "low.toml",
+    "mux.toml",
+    "half_adder.toml",
+    "full_adder.toml",
+    "register.toml",
+    "module.toml",
+    "joint.toml",
+]

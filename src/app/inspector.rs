@@ -240,12 +240,12 @@ impl Editor {
         let Some(mut node) = self.circuit().node(id).cloned() else {
             return;
         };
-        if node.kind == Kind::Joint {
+        if node.kind == Kind::JOINT {
             self.joint_inspector(ui, node);
             return;
         }
         let before = self.circuit().clone();
-        ui.heading(node.kind.name());
+        ui.heading(&node.kind.name);
         ui.label(RichText::new(format!("Block #{id}")).small().weak());
         ui.add_space(8.0);
         ui.label("Label");
@@ -272,7 +272,7 @@ impl Editor {
                     .changed();
             }
         });
-        let ports = node.kind.ports();
+        let ports = node.kind.ports;
         if let Some(range) = ports.input_range() {
             let mut count = node.inputs;
             changed |= ui
@@ -312,7 +312,7 @@ impl Editor {
         }
         ui.add_space(8.0);
         ui.label(RichText::new("PINS").small().weak());
-        if node.kind.gate() {
+        if node.kind.gate().is_some() {
             ui.label(
                 RichText::new("Alt+click a gate pin to toggle its inversion bubble.")
                     .small()
@@ -327,7 +327,7 @@ impl Editor {
                     if output { "Out" } else { "In" },
                     node.port_name(output, port)
                 ));
-                if node.kind.renamable_pins() {
+                if node.kind.renamable_pins {
                     let names = if output {
                         &node.output_names
                     } else {
@@ -347,7 +347,7 @@ impl Editor {
                     }
                     response.on_hover_text(r"Math names: Q_0, \bar{Q}, CLK");
                 }
-                if node.kind.gate() {
+                if node.kind.gate().is_some() {
                     let mut bubble = node.bubble(output, port);
                     if ui.checkbox(&mut bubble, "Inversion bubble").changed() {
                         let _ = node.set_bubble(output, port, bubble);

@@ -52,7 +52,7 @@ impl Circuit {
         let pins: Vec<_> = self
             .nodes
             .iter()
-            .filter(|node| ids.contains(&node.id) && node.kind != Kind::Joint)
+            .filter(|node| ids.contains(&node.id) && node.kind != Kind::JOINT)
             .flat_map(|node| {
                 [false, true].into_iter().flat_map(move |output| {
                     (0..if output { node.outputs } else { node.inputs }).map(move |port| {
@@ -87,7 +87,7 @@ impl Circuit {
             if output
                 && (!working
                     .node(source.node)
-                    .is_some_and(|node| node.kind == Kind::Joint)
+                    .is_some_and(|node| node.kind == Kind::JOINT)
                     || working.wires.iter().any(|wire| wire.to.node == source.node))
             {
                 continue;
@@ -156,7 +156,7 @@ impl Circuit {
             .nodes
             .iter()
             .filter(|node| {
-                node.kind == Kind::Joint
+                node.kind == Kind::JOINT
                     && !moving.contains(&node.id)
                     && same_point(node.position, point)
             })

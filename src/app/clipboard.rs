@@ -99,7 +99,10 @@ impl Editor {
         if text.len() > 8 * 1024 * 1024 || !text.starts_with(HEADER) {
             return Err("Copy diagram nodes before pasting onto the canvas.".into());
         }
-        let fragment = Document::from_toml(text)?.circuit;
+        // Pasted nodes reuse definitions already in this document, so one ID
+        // never refers to two different definitions.
+        let existing: Vec<Kind> = self.circuit().nodes.iter().map(|node| node.kind).collect();
+        let fragment = Document::parse_with(text, &self.catalog, &existing)?.circuit;
         let anchor = if self.document.editor.snap {
             anchor.snapped()
         } else {

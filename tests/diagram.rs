@@ -73,7 +73,7 @@ fn junctions_mark_shared_branches_but_leave_unrelated_crossings_alone() {
 
 #[test]
 fn every_symbol_including_registers_exports_to_png_and_svg() {
-    for kind in Kind::ALL {
+    for kind in Kind::defaults().filter(|kind| kind.group != ComponentGroup::Internal) {
         let mut circuit = Circuit::empty();
         circuit.add(kind, Point::new(-40.0, -20.0));
         let scene = build_scene(&circuit);
@@ -100,7 +100,7 @@ fn every_symbol_including_registers_exports_to_png_and_svg() {
 fn register_clock_label_matches_other_pin_fonts_and_clears_the_clock_triangle() {
     for bits in 1..=8 {
         let mut circuit = Circuit::empty();
-        let id = circuit.add(Kind::Register, Point::new(100.0, 100.0));
+        let id = circuit.add(Kind::REGISTER, Point::new(100.0, 100.0));
         circuit.resize_register(id, bits).unwrap();
         let scene = export::export_scene(&circuit, ExportOptions::default())
             .unwrap()
@@ -142,9 +142,9 @@ type Geometry<'a> = (Point, &'a dyn Fn(bool, usize) -> Point);
 
 #[test]
 fn every_body_layout_places_distinct_pins_beside_its_body_in_both_geometries() {
-    for kind in Kind::ALL {
+    for kind in Kind::defaults().filter(|kind| kind.group != ComponentGroup::Internal) {
         let mut node = Node::new(1, kind, Point::new(100.0, 200.0));
-        match kind.ports() {
+        match kind.ports {
             Ports::Register { bits } => node.resize_register(bits.max),
             Ports::Selector { bits } => node.resize_mux(bits.max),
             ports => node.resize_ports(

@@ -28,7 +28,9 @@ Keep `Cargo.lock` committed and use `--locked` for reproducible builds.
 | `.github/workflows/ci.yml` | CI: formatting, Clippy, tests and docs on Linux/Windows/macOS, WebAssembly build |
 | `.github/workflows/release.yml` | Tag-triggered release archives for desktop targets and the browser bundle |
 | `src/model.rs` | Circuit/document types, connectivity, validation, serialization and atomic writes |
-| `src/model/components.rs` | Component kinds and catalog metadata: groups, labels, shortcuts, ports and capabilities |
+| `components/default/` | Default component pack: one TOML definition per component plus `component.lock.toml`, embedded at build time |
+| `src/model/components.rs` | `ComponentDefinition` (name, shortcut, group, symbol, ports, caption, pin names), validation and the `Kind` registry handle |
+| `src/model/packs.rs` | Pack lock files, pack loading rules and the ordered `Catalog` with shortcut ownership |
 | `src/model/layout.rs` | Body size and pin placement per `BodyLayout`, with editor metrics; export metrics live in `drawing.rs` |
 | `src/model/attachment.rs` | Transactional pin attachment to coincident wires/joints after placement/movement |
 | `src/model/routing.rs` | Orthogonal routes, route controls, joint splicing and wire bus metadata edits |
@@ -44,7 +46,9 @@ Keep `Cargo.lock` committed and use `--locked` for reproducible builds.
 | `src/theme.rs`, `themes/` | Palette types, strict theme loading and embedded built-in templates |
 | `src/app.rs` | Editor state, document lifecycle, dirty tracking and top-level UI composition |
 | `src/app/canvas.rs`, `src/app/fsm.rs` | Logic-specific and FSM-specific canvas behavior |
-| `src/app/components.rs` | Component library, repeated placement and preview configuration |
+| `src/app/components.rs` | Collapsible per-pack component library, repeated placement and preview configuration |
+| `src/app/packs.rs` | Native pack folder, load order, pack import, Components menu and loaded-packs window |
+| `src/app/component_editor.rs` | Component editor dialog, saving definitions to user packs and updating outdated document components |
 | `src/app/inspector.rs` | Selected-object properties and coalesced property edits |
 | `src/app/keyboard.rs` | Global/canvas shortcut tables and typed action dispatch |
 | `src/app/mode.rs` | Mutually exclusive Select/Wire/Drag modes and gesture cleanup |
@@ -162,22 +166,49 @@ edits with users who have unsaved changes. Never replace their work silently.
 
 ## Component and wire contracts
 
-Component names, shortcuts, groups, default ports and configurable-input
-capabilities belong in `Kind::definition` in `model/components.rs`.
-Gate kinds also declare a `Gate { shape, inverted }` there. Renderers match on
-`GateShape` through the shared `drawing/gate.rs` symbol, and output inversion
-switches to the kind with the same shape (`Kind::with_output_inversion`); do
-not add per-kind gate lists in renderers or model edits. Each kind's `ports`
-rule (`Ports::Fixed`, `Inputs`, `Selector`, `Register`, `Module`) drives document
-validation (`Kind::validate_ports`), inspector width controls and the
-`Circuit::resize_mux`/`resize_register` range checks. Each kind's `layout`
-(`BodyLayout::Joint`, `Terminal`, `Gate`, `Block`, `Register`) selects the shared
-size/pin rules in `model/layout.rs`; the editor and export apply them with their
-own `LayoutMetrics`. Blocks widen to fit their pin names in both geometries.
-Captions (`HA`, `MUX`, `1`, …), fixed default pin names (adder Sum/C_{out}/C_{in})
-and `renamable_pins` (custom modules) are catalog data too; `Node::port_name`
-derives selector and register names from the `Ports` rule.
-`Kind::ALL` supplies the component library. Pins use zero-based port indices.
+Every component, including the defaults, is a `ComponentDefinition` loaded from
+a pack TOML file. The default pack in `components/default/` is embedded with
+`include_str!`, always loads first and is read-only; editing its installed copy
+has no effect. Its components keep fixed handles (`Kind::INPUT` … `Kind::JOINT`,
+in lock-file order) and `Kind::defaults()` iterates them. Other definitions are
+registered at runtime with `Kind::register`, which validates and deduplicates
+them. `Kind` is a `Copy` handle that dereferences to its definition: read
+fields directly (`kind.name`, `kind.ports`, `kind.caption`) and use
+`Kind::definition` when a `'static` borrow is needed. Do not reintroduce
+per-kind forwarders or hand-written kind lists.
+
+A definition names one built-in `Symbol` (`input`, `output`, `joint`, `terminal`,
+`and`, `or`, `xor`, `buffer`, `block`, `mux`, `register`); custom vector symbols
+are not supported. Gate symbols must be in the `gates` group, and only there.
+`input`, `output`, `joint` and the `internal` group are reserved for the default
+pack. Renderers match on the symbol's `GateShape` through the shared
+`drawing/gate.rs` symbol, and output inversion switches to the gate with the
+same shape in the same pack (`Kind::with_output_inversion`); a pack without the
+partner reports an error instead of toggling. The `ports` rule (`fixed`, `inputs`,
+`selector`, `register`, `module`) drives document validation
+(`ComponentDefinition::validate_ports`), inspector width controls and the
+`Circuit::resize_mux`/`resize_register` range checks. `mux` requires a selector
+rule, `register` a register rule and the module rule a `block` symbol. The
+symbol's `BodyLayout` selects the shared size/pin rules in `model/layout.rs`;
+the editor and export apply them with their own `LayoutMetrics`. Blocks widen to
+fit their pin names in both geometries. Captions (`HA`, `MUX`, `1`, …), fixed
+default pin names (adder Sum/C_{out}/C_{in}) and `renamable_pins` (custom
+modules) are definition fields; `Node::port_name` derives selector and register
+names from the `Ports` rule. Pins use zero-based port indices.
+
+Packs are folders. With `component.lock.toml` (`lock_version = 1`, optional
+`name`, `components = [...]`), every listed file must load or the whole pack
+fails; unlisted files produce warnings. Without a lock, every `*.toml` file
+containing `component_version` is loaded and invalid ones produce warnings.
+Component files start with `component_version = 1` and use pack-local IDs;
+the stored ID is `pack/id` (bare for the default pack). The `Catalog` keeps an
+explicit load order, default first: it decides library order and which pack
+owns a shortcut when several declare it (`Catalog::shortcut_owners`). Collapsing
+a pack in the library does not disable its shortcuts. Native packs live in
+`components/` beside `config.toml` with the order in `components/load-order.toml`;
+browser packs and their order live in browser preferences. Components → Loaded
+packs shows the order, sources, warnings and packs that failed to load.
+
 AND, OR, NAND, NOR and XNOR support 2–6 inputs; the placement panel offers 2/3.
 XOR always has two inputs. Custom modules are diagram blocks with 2–6 inputs and
 1–4 outputs, without executable truth tables. Their pins may be renamed in the
@@ -282,6 +313,15 @@ available only on custom modules. Empty, blank or missing entries use the defaul
 `A`, `B`, … / `Y_0`, … names. Names use label notation with at most 32 printable
 characters (`MAX_PIN_NAME`). Reducing module ports removes deleted names.
 Modules widen in the editor and exports so their longest names never overlap.
+
+Node `kind` is a default component ID (`nand`) or a pack component ID
+(`cpu/alu`). Documents embed the definition of every non-default component they
+use as `[[circuit.components]]` tables (definition fields without
+`component_version`), so they open without the pack installed. Loading resolves
+embedded definitions before installed packs; two different definitions of one
+ID are rejected. When an installed pack has a newer definition, the editor
+offers Components → Update components from packs. Pasting reuses the
+document's existing definition of an ID before the clipboard's.
 
 Node `colors` is an optional array of output colors in port order. There are no
 `value`, `truth_table` or `register` state fields. Unknown fields are rejected.
@@ -437,8 +477,8 @@ and unfinished placement. Preserve transactional edits and validation at file
 boundaries. Prefer meaningful behavior tests over tests of widget labels.
 
 Component names, shortcuts, groups, default ports and input capabilities belong
-in `Kind::definition` in `model/components.rs`; register library kinds in
-`Kind::ALL`. The component library and keyboard placement read this catalog.
+in pack TOML files; default components live in `components/default/`. The
+component library and keyboard placement read the loaded `Catalog`.
 Add editor shortcuts to the global/canvas binding tables in `app/keyboard.rs`
 and dispatch their typed action there. Use `set_mode`/`toggle_mode` instead of
 independent boolean tool flags. Placement and preview share
@@ -479,9 +519,11 @@ where ordinary inline comments are appropriate.
 
 ## Extending a feature across layers
 
-For a new component, register its kind in `Kind::ALL` and define catalog metadata
-in `Kind::definition`. Implement port names, interactive geometry, document
-geometry and symbols in their existing owners. Add validation and compatibility
+For a new default component, add its TOML file to `components/default/` and its
+lock file, append it to `DEFAULT_FILES` and add a `Kind` constant at the same
+index. A new built-in symbol needs a `Symbol` variant plus port names,
+interactive geometry, document geometry and drawing in their existing owners;
+components using existing symbols need no code. Add validation and compatibility
 defaults before exposing new persisted properties. Placement and preview must use
 the same configuration path. Exercise both the editor scene and static export.
 
@@ -505,6 +547,7 @@ failed-operation rollback and existing theme files.
 | --- | --- |
 | `tests/core.rs` | Validation, persistence, connectivity and document bounds |
 | `tests/editing.rs` | Bubbles, labels, routing, catalog and copy/duplicate behavior |
+| `tests/packs.rs` | Default pack contents, lock rules, definition validation, embedding and load order |
 | `tests/attachment.rs` | Pin overlap, safe branching, rerooting, ambiguity and transactional limits |
 | `tests/joints.rs` | Joint creation, stretching, branching and route preservation |
 | `tests/buses.rs` | Bus ranges, slash placement, metadata preservation and export captions |
@@ -582,6 +625,8 @@ Uploaded documents are bounded/validated before the usual unsaved-change flow.
 
 `web/platform.js` owns DOM file pickers, Blob URLs, clipboard, localStorage and
 tab-close prompts. Clipboard access requires a secure origin (localhost qualifies).
+Imported component packs (folder picker, top-level `.toml` files) and their load
+order are stored with the preferences, which are capped at 4 MiB.
 Browser preferences use `fleece.preferences.v1` in the hosting origin's storage;
 no native config/state locations are accessed. Custom themes are validated and
 stored as text there; downloaded TOML omits the browser-only theme reference so

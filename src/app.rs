@@ -12,6 +12,7 @@
 
 mod canvas;
 mod clipboard;
+mod component_editor;
 mod components;
 pub mod configuration;
 mod dialogs;
@@ -23,6 +24,7 @@ mod inspector;
 mod interaction;
 mod keyboard;
 mod mode;
+mod packs;
 mod painting;
 pub mod preferences;
 mod utilities;
@@ -106,6 +108,8 @@ enum FileMode {
     Save,
     Export,
     Theme,
+    /// Choose a component pack folder to import.
+    Pack,
 }
 struct FileDialog {
     mode: FileMode,
@@ -127,7 +131,9 @@ impl FileDialog {
             .and_then(|p| p.file_name())
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| {
-                if mode == FileMode::Theme {
+                if mode == FileMode::Pack {
+                    String::new()
+                } else if mode == FileMode::Theme {
                     "theme.toml".into()
                 } else if mode == FileMode::Export {
                     "circuit.png".into()
@@ -205,6 +211,12 @@ pub struct Editor {
     status: String,
     export_options: ExportOptions,
     export_preview: Option<export_preview::ExportPreview>,
+    catalog: Catalog,
+    component_store: Option<packs::ComponentStore>,
+    pack_problems: Vec<String>,
+    pack_failures: Vec<packs::PackFailure>,
+    packs_window: bool,
+    component_draft: Option<component_editor::ComponentDraft>,
 }
 impl Editor {
     /// Create an editor without accessing native application preferences.
@@ -261,9 +273,30 @@ impl Editor {
                 .into(),
             export_options: ExportOptions::default(),
             export_preview: None,
+            catalog: Catalog::default(),
+            component_store: None,
+            pack_problems: Vec::new(),
+            pack_failures: Vec::new(),
+            packs_window: false,
+            component_draft: None,
         };
         editor.sync_theme();
         editor
+    }
+    /// Loaded component packs: the default pack plus any installed packs.
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+    /// Open `path` as the initial document, resolving components with the
+    /// editor's loaded packs. Desktop startup uses this after installing packs.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Document::load_with`]; the editor is unchanged.
+    pub fn open_initial(&mut self, path: PathBuf) -> Result<(), String> {
+        let document = Document::load_with(&path, &self.catalog)?;
+        self.replace(document, Some(path));
+        Ok(())
     }
     /// Whether diagram content differs from the last saved snapshot.
     /// Viewport, selection and theme changes alone do not make the circuit dirty.
@@ -437,6 +470,17 @@ impl Editor {
         self.fit_requested = false;
         self.fsm_ui = fsm::FsmUi::default();
         self.apply_remembered_theme();
+        let outdated = self.outdated_components();
+        if !outdated.is_empty() {
+            let names: Vec<&str> = outdated
+                .iter()
+                .map(|kind| kind.definition().name.as_str())
+                .collect();
+            self.status = format!(
+                "This document uses older definitions of {}; Components → Update components from packs applies the installed versions.",
+                names.join(", ")
+            );
+        }
     }
     /// Request a new logic document, confirming before discarding unsaved work.
     pub fn new_logic_circuit(&mut self) {
@@ -479,7 +523,7 @@ impl Editor {
                 self.fit_requested = true;
                 self.status = "Half-adder example · edit components, joints and wires".into();
             }
-            Pending::Open(path) => match Document::load(&path) {
+            Pending::Open(path) => match Document::load_with(&path, &self.catalog) {
                 Ok(doc) => {
                     self.replace(doc, Some(path));
                     self.status = "Document loaded".into();
@@ -549,7 +593,7 @@ impl Editor {
             self.status = "File changed on disk. Reload with Ctrl+Shift+R, or use Save as.".into();
             return;
         }
-        match Document::load(&path) {
+        match Document::load_with(&path, &self.catalog) {
             Ok(mut document) => {
                 document.editor = self.document.editor.clone();
                 self.replace(document, Some(path));
@@ -799,6 +843,7 @@ impl Editor {
                             ui.close();
                         }
                     });
+                    ui.menu_button("Components", |ui| self.components_menu(ui));
                 });
             });
             ui.add_space(5.0);
@@ -861,6 +906,8 @@ impl Editor {
             .frame(egui::Frame::NONE)
             .show(ui, |ui| self.canvas(ui));
         self.dialogs(&ctx);
+        self.packs_window(&ctx);
+        self.component_editor_dialog(&ctx);
     }
 }
 

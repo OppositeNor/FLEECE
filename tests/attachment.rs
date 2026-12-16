@@ -9,8 +9,8 @@ fn attach(circuit: &mut Circuit, node: u64) -> Result<usize, String> {
 }
 fn line() -> Circuit {
     let mut circuit = Circuit::empty();
-    let input = circuit.add(Kind::Input, Point::new(0.0, 0.0));
-    let output = circuit.add(Kind::Output, Point::new(400.0, 0.0));
+    let input = circuit.add(Kind::INPUT, Point::new(0.0, 0.0));
+    let output = circuit.add(Kind::OUTPUT, Point::new(400.0, 0.0));
     circuit.connect(pin(input), pin(output)).unwrap();
     circuit.wires[0].bus_width = Some(8);
     circuit
@@ -19,7 +19,7 @@ fn line() -> Circuit {
 #[test]
 fn input_on_wire_splits_once_and_preserves_fanout_routes_and_bus_annotations() {
     let mut circuit = line();
-    let output = circuit.add(Kind::Output, Point::new(220.0, 0.0));
+    let output = circuit.add(Kind::OUTPUT, Point::new(220.0, 0.0));
     assert_eq!(attach(&mut circuit, output).unwrap(), 1);
     assert_eq!(circuit.nodes.len(), 4);
     assert_eq!(circuit.wires.len(), 3);
@@ -27,7 +27,7 @@ fn input_on_wire_splits_once_and_preserves_fanout_routes_and_bus_annotations() {
     let joint = circuit
         .nodes
         .iter()
-        .find(|node| node.kind == Kind::Joint)
+        .find(|node| node.kind == Kind::JOINT)
         .unwrap()
         .id;
     assert_eq!(
@@ -58,12 +58,12 @@ fn an_existing_joint_is_reused_and_explicit_route_corners_stay_fixed() {
         Point::new(200.0, 100.0),
         Point::new(300.0, 100.0),
     ];
-    let output = circuit.add(Kind::Output, Point::new(220.0, 40.0));
+    let output = circuit.add(Kind::OUTPUT, Point::new(220.0, 40.0));
     attach(&mut circuit, output).unwrap();
     let joint = circuit
         .nodes
         .iter()
-        .find(|node| node.kind == Kind::Joint)
+        .find(|node| node.kind == Kind::JOINT)
         .unwrap()
         .id;
     for corner in [
@@ -78,7 +78,7 @@ fn an_existing_joint_is_reused_and_explicit_route_corners_stay_fixed() {
                 .any(|wire| circuit.wire_path(wire).contains(&corner))
         );
     }
-    let other = circuit.add(Kind::Output, Point::new(220.0, 40.0));
+    let other = circuit.add(Kind::OUTPUT, Point::new(220.0, 40.0));
     let count = circuit.nodes.len();
     assert_eq!(attach(&mut circuit, other).unwrap(), 1);
     assert_eq!(circuit.nodes.len(), count);
@@ -98,8 +98,8 @@ fn an_existing_joint_is_reused_and_explicit_route_corners_stay_fixed() {
 fn outputs_can_drive_a_suspended_wire_or_an_interior_joint_without_losing_branches() {
     for split in [false, true] {
         let mut circuit = Circuit::empty();
-        let root = circuit.add(Kind::Joint, Point::new(100.0, 20.0));
-        let output = circuit.add(Kind::Output, Point::new(400.0, 0.0));
+        let root = circuit.add(Kind::JOINT, Point::new(100.0, 20.0));
+        let output = circuit.add(Kind::OUTPUT, Point::new(400.0, 0.0));
         circuit.connect(pin(root), pin(output)).unwrap();
         circuit.wires[0].bus_width = Some(16);
         let target = if split {
@@ -111,13 +111,13 @@ fn outputs_can_drive_a_suspended_wire_or_an_interior_joint_without_losing_branch
                     .unwrap(),
             )
         };
-        let input = circuit.add(Kind::Input, Point::new(100.0, 0.0));
+        let input = circuit.add(Kind::INPUT, Point::new(100.0, 0.0));
         assert_eq!(attach(&mut circuit, input).unwrap(), 1);
         let target = target.unwrap_or_else(|| {
             circuit
                 .nodes
                 .iter()
-                .find(|node| node.kind == Kind::Joint && node.id != root)
+                .find(|node| node.kind == Kind::JOINT && node.id != root)
                 .unwrap()
                 .id
         });
@@ -143,8 +143,8 @@ fn outputs_can_drive_a_suspended_wire_or_an_interior_joint_without_losing_branch
 #[test]
 fn driven_outputs_occupied_inputs_and_near_misses_do_not_change_existing_wires() {
     let mut circuit = line();
-    let output = circuit.add(Kind::Output, Point::new(220.0, 1.0));
-    let input = circuit.add(Kind::Input, Point::new(100.0, 0.0));
+    let output = circuit.add(Kind::OUTPUT, Point::new(220.0, 1.0));
+    let input = circuit.add(Kind::INPUT, Point::new(100.0, 0.0));
     let before = circuit.clone();
     assert_eq!(attach(&mut circuit, output).unwrap(), 0);
     assert_eq!(attach(&mut circuit, input).unwrap(), 0);
@@ -159,14 +159,14 @@ fn driven_outputs_occupied_inputs_and_near_misses_do_not_change_existing_wires()
 #[test]
 fn an_unrelated_wire_crossing_is_ambiguous_and_is_not_connected() {
     let mut circuit = Circuit::empty();
-    let a = circuit.add(Kind::Input, Point::new(0.0, 180.0));
-    let b = circuit.add(Kind::Output, Point::new(600.0, 180.0));
-    let c = circuit.add(Kind::Input, Point::new(200.0, 0.0));
-    let d = circuit.add(Kind::Output, Point::new(400.0, 380.0));
+    let a = circuit.add(Kind::INPUT, Point::new(0.0, 180.0));
+    let b = circuit.add(Kind::OUTPUT, Point::new(600.0, 180.0));
+    let c = circuit.add(Kind::INPUT, Point::new(200.0, 0.0));
+    let d = circuit.add(Kind::OUTPUT, Point::new(400.0, 380.0));
     circuit.connect(pin(a), pin(b)).unwrap();
     circuit.connect(pin(c), pin(d)).unwrap();
     circuit.wires[1].horizontal_first = false;
-    let target = circuit.add(Kind::Output, Point::new(320.0, 180.0));
+    let target = circuit.add(Kind::OUTPUT, Point::new(320.0, 180.0));
     let before = circuit.clone();
     assert_eq!(attach(&mut circuit, target).unwrap(), 0);
     assert_eq!(circuit, before);
@@ -175,9 +175,9 @@ fn an_unrelated_wire_crossing_is_ambiguous_and_is_not_connected() {
 #[test]
 fn topology_limits_fail_atomically() {
     let mut circuit = line();
-    let output = circuit.add(Kind::Output, Point::new(220.0, 0.0));
+    let output = circuit.add(Kind::OUTPUT, Point::new(220.0, 0.0));
     while circuit.nodes.len() < 1000 {
-        circuit.add(Kind::Joint, Point::new(-100.0, -100.0));
+        circuit.add(Kind::JOINT, Point::new(-100.0, -100.0));
     }
     let before = circuit.clone();
     assert!(attach(&mut circuit, output).is_err());
@@ -187,12 +187,12 @@ fn topology_limits_fail_atomically() {
 #[test]
 fn suspended_joints_at_the_same_position_can_be_driven_without_route_panics() {
     let mut circuit = Circuit::empty();
-    let child = circuit.add(Kind::Joint, Point::new(200.0, 20.0));
-    let root = circuit.add(Kind::Joint, Point::new(200.0, 20.0));
-    let output = circuit.add(Kind::Output, Point::new(400.0, 0.0));
+    let child = circuit.add(Kind::JOINT, Point::new(200.0, 20.0));
+    let root = circuit.add(Kind::JOINT, Point::new(200.0, 20.0));
+    let output = circuit.add(Kind::OUTPUT, Point::new(400.0, 0.0));
     circuit.connect(pin(root), pin(child)).unwrap();
     circuit.connect(pin(child), pin(output)).unwrap();
-    let input = circuit.add(Kind::Input, Point::new(100.0, 0.0));
+    let input = circuit.add(Kind::INPUT, Point::new(100.0, 0.0));
     assert_eq!(attach(&mut circuit, input).unwrap(), 1);
     assert_eq!(circuit.net_source(pin(root)), pin(input));
     Document::new(circuit).validate().unwrap();

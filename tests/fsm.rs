@@ -28,7 +28,7 @@ fn fsm_documents_roundtrip_validate_and_preserve_topology_on_deletion() {
     assert!(fsm.transitions.is_empty());
     assert_eq!(fsm.initial, Some(2));
     let mut mixed = original;
-    mixed.circuit.add(Kind::Input, Point::default());
+    mixed.circuit.add(Kind::INPUT, Point::default());
     assert!(mixed.validate().is_err());
 }
 

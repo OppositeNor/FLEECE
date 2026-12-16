@@ -17,8 +17,8 @@ fn pin(node: u64) -> Endpoint {
 #[test]
 fn shared_joints_preserve_connectivity_and_colors_and_survive_copy_save_and_export() {
     let mut doc = Document::new(Circuit::empty());
-    doc.circuit.add(Kind::Input, Point::new(100.0, 200.0));
-    doc.circuit.add(Kind::Joint, Point::new(300.0, 220.0));
+    doc.circuit.add(Kind::INPUT, Point::new(100.0, 200.0));
+    doc.circuit.add(Kind::JOINT, Point::new(300.0, 220.0));
     doc.circuit.node_mut(2).unwrap().label = "Should not be drawn".into();
     doc.circuit.connect(pin(1), pin(2)).unwrap();
     doc.circuit
@@ -28,13 +28,13 @@ fn shared_joints_preserve_connectivity_and_colors_and_survive_copy_save_and_expo
     for i in 0..5 {
         let output = doc
             .circuit
-            .add(Kind::Output, Point::new(600.0, 100.0 + i as f32 * 100.0));
+            .add(Kind::OUTPUT, Point::new(600.0, 100.0 + i as f32 * 100.0));
         doc.circuit.connect(pin(2), pin(output)).unwrap();
     }
     doc.validate().unwrap();
     let c = &doc.circuit;
     for target in 3..=7 {
-        assert_eq!(support::source_kind(c, pin(target), false), Kind::Input);
+        assert_eq!(support::source_kind(c, pin(target), false), Kind::INPUT);
     }
     assert_eq!(c.net_source(pin(2)), pin(1));
     assert_eq!(
@@ -67,7 +67,7 @@ fn shared_joints_preserve_connectivity_and_colors_and_survive_copy_save_and_expo
     for target in 3..=7 {
         assert_eq!(
             support::source_kind(&pasted, pin(target), false),
-            Kind::Input
+            Kind::INPUT
         );
     }
     for scene in [
@@ -86,7 +86,7 @@ fn shared_joints_preserve_connectivity_and_colors_and_survive_copy_save_and_expo
     for target in 3..=7 {
         assert_eq!(
             support::source_kind(&unknown, pin(target), false),
-            Kind::Joint
+            Kind::JOINT
         );
     }
     // Removing the shared joint splices every branch back to the original driver.
@@ -100,9 +100,9 @@ fn shared_joints_preserve_connectivity_and_colors_and_survive_copy_save_and_expo
 #[test]
 fn splitting_is_atomic_and_removing_a_chain_of_joints_preserves_fanout() {
     let mut c = Circuit::empty();
-    c.add(Kind::Input, Point::new(100.0, 200.0));
-    c.add(Kind::Output, Point::new(600.0, 200.0));
-    c.add(Kind::Output, Point::new(600.0, 400.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
+    c.add(Kind::OUTPUT, Point::new(600.0, 200.0));
+    c.add(Kind::OUTPUT, Point::new(600.0, 400.0));
     c.connect(pin(1), pin(2)).unwrap();
     let original = c.clone();
     assert!(
@@ -133,8 +133,8 @@ fn splitting_is_atomic_and_removing_a_chain_of_joints_preserves_fanout() {
 #[test]
 fn removing_a_joint_in_feedback_never_leaves_an_invalid_self_connection() {
     let mut c = Circuit::empty();
-    let gate = c.add(Kind::Not, Point::default());
-    let joint = c.add(Kind::Joint, Point::new(200.0, 100.0));
+    let gate = c.add(Kind::NOT, Point::default());
+    let joint = c.add(Kind::JOINT, Point::new(200.0, 100.0));
     c.connect(pin(gate), pin(joint)).unwrap();
     c.connect(pin(joint), pin(gate)).unwrap();
     Document::new(c.clone()).validate().unwrap();
@@ -146,10 +146,10 @@ fn removing_a_joint_in_feedback_never_leaves_an_invalid_self_connection() {
 fn joint_markers_follow_actual_incident_wire_counts_in_editor_and_exports() {
     let point = Point::new(300.0, 220.0);
     let mut c = Circuit::empty();
-    c.add(Kind::Input, Point::new(100.0, 200.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
     let joint = c.suspend_wire(pin(1), true, point).unwrap();
-    let first = c.add(Kind::Output, Point::new(600.0, 200.0));
-    let second = c.add(Kind::Output, Point::new(600.0, 400.0));
+    let first = c.add(Kind::OUTPUT, Point::new(600.0, 200.0));
+    let second = c.add(Kind::OUTPUT, Point::new(600.0, 400.0));
     for degree in 1..=3 {
         if degree == 2 {
             c.connect(pin(joint), pin(first)).unwrap();
@@ -210,8 +210,8 @@ fn joint_markers_follow_actual_incident_wire_counts_in_editor_and_exports() {
 #[test]
 fn routing_joints_and_automatic_elbows_are_always_dots_only_in_the_editor() {
     let mut c = Circuit::empty();
-    c.add(Kind::Input, Point::new(100.0, 200.0));
-    c.add(Kind::Output, Point::new(600.0, 400.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
+    c.add(Kind::OUTPUT, Point::new(600.0, 400.0));
     c.connect(pin(1), pin(2)).unwrap();
     for manual in [false, true] {
         if manual {
@@ -254,8 +254,8 @@ fn routing_joints_and_automatic_elbows_are_always_dots_only_in_the_editor() {
 #[test]
 fn removing_a_collinear_joint_removes_its_dot_and_preserves_the_next_elbow() {
     let mut c = Circuit::empty();
-    let input = c.add(Kind::Input, Point::new(100.0, 200.0));
-    let output = c.add(Kind::Output, Point::new(700.0, 400.0));
+    let input = c.add(Kind::INPUT, Point::new(100.0, 200.0));
+    let output = c.add(Kind::OUTPUT, Point::new(700.0, 400.0));
     let start = c.node(input).unwrap().pin(true, 0);
     let left = Point::new(start.x + 80.0, start.y);
     let selected = Point::new(start.x + 200.0, start.y);
@@ -298,7 +298,7 @@ fn removing_a_collinear_joint_removes_its_dot_and_preserves_the_next_elbow() {
     assert_eq!(c.wires.len(), 1);
     assert_eq!(c.wires[0].from, pin(input));
     assert_eq!(c.wires[0].to, pin(output));
-    assert_eq!(support::source_kind(&c, pin(output), false), Kind::Input);
+    assert_eq!(support::source_kind(&c, pin(output), false), Kind::INPUT);
     let mut original_route = drawing::wire_points(&before, &before.wires[0]);
     original_route.extend(
         drawing::wire_points(&before, &before.wires[1])
@@ -314,8 +314,8 @@ fn removing_a_collinear_joint_removes_its_dot_and_preserves_the_next_elbow() {
 #[test]
 fn removing_a_collinear_route_control_preserves_other_dots_and_rejects_stale_indices() {
     let mut c = Circuit::empty();
-    c.add(Kind::Input, Point::new(100.0, 200.0));
-    c.add(Kind::Output, Point::new(700.0, 400.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
+    c.add(Kind::OUTPUT, Point::new(700.0, 400.0));
     c.connect(pin(1), pin(2)).unwrap();
     c.wires[0].horizontal_first = false;
     let start = c.node(1).unwrap().pin(true, 0);

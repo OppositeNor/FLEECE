@@ -36,7 +36,7 @@ pub(crate) struct GateSymbol {
 impl GateSymbol {
     /// Describe a gate kind's symbol, or `None` for non-gate kinds.
     pub(crate) fn new(kind: Kind, size: Point, and_front: AndFront) -> Option<Self> {
-        let gate = kind.gate_symbol()?;
+        let gate = kind.gate()?;
         Some(Self {
             shape: gate.shape,
             inverted: gate.inverted,

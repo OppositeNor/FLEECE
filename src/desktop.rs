@@ -17,12 +17,12 @@ use winit::{
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run(path: Option<std::path::PathBuf>) -> Result<(), String> {
-    let document = match &path {
-        Some(path) => Document::load(path)?,
-        None => Document::new(Circuit::empty()),
-    };
+    let mut editor = Editor::with_native_preferences(Document::new(Circuit::empty()), None);
+    if let Some(path) = path {
+        editor.open_initial(path)?;
+    }
     let event_loop = EventLoop::new().map_err(|e| e.to_string())?;
-    let mut application = Desktop::new(document, path);
+    let mut application = Desktop::with_editor(editor);
     event_loop
         .run_app(&mut application)
         .map_err(|e| e.to_string())?;
@@ -234,10 +234,6 @@ struct Desktop {
     error: Option<String>,
 }
 impl Desktop {
-    #[cfg(not(target_arch = "wasm32"))]
-    fn new(document: Document, path: Option<std::path::PathBuf>) -> Self {
-        Self::with_editor(Editor::with_native_preferences(document, path))
-    }
     fn with_editor(editor: Editor) -> Self {
         let context = egui::Context::default();
         configure_context(&context);

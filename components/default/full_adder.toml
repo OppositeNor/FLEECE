@@ -1,0 +1,11 @@
+component_version = 1
+id = "full_adder"
+name = "Full adder"
+shortcut = "Shift+H"
+group = "modules"
+symbol = "block"
+inputs = 3
+outputs = 2
+caption = "FA"
+input_names = ["A", "B", "C_{in}"]
+output_names = ["Sum", "C_{out}"]

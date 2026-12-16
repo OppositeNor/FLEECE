@@ -257,6 +257,56 @@ FLEECE is a diagram editor. Input values, output values, register pulses and
 live signal coloring are not features. Documents store only diagram structure
 and annotations; loading never evaluates logic or changes diagram data.
 
+## Component packs
+
+Every component comes from a pack. The built-in **Default** pack always loads
+first and cannot be modified. Other packs are folders of component TOML files:
+
+```toml
+# cpu/alu.toml
+component_version = 1
+id = "alu"
+name = "ALU"
+shortcut = "J"
+group = "modules"            # terminals, gates, sources or modules
+symbol = "block"             # terminal, and, or, xor, buffer, block, mux, register
+inputs = 3
+outputs = 2
+ports = { rule = "module", inputs = { min = 2, max = 6 }, outputs = { min = 1, max = 4 } }
+caption = "ALU"
+input_names = ["A", "B", "Op"]
+renamable_pins = true
+```
+
+An optional `component.lock.toml` lists the files a pack defines:
+
+```toml
+lock_version = 1
+name = "CPU parts"
+components = ["alu.toml"]
+```
+
+With a lock file every listed component must be valid or the pack does not load;
+other files are ignored with a warning. Without one, every `.toml` file with a
+`component_version` is loaded. Placed pack components are stored as
+`kind = "cpu/alu"`, and saved documents embed their definitions, so the file
+opens on machines without the pack.
+
+Use **Components → Import pack…** to install a folder, **Loaded packs…** to see
+what is loaded, change the load order and inspect warnings or failed packs, and
+**Reload** after editing pack files. The load order decides the library order
+and which pack wins when two packs use the same shortcut. Each pack is a
+collapsible section in the library; collapsing it keeps its shortcuts working.
+**New component from selected module…** turns a configured custom module into a
+reusable component in the `my-components` pack, and **Edit component** changes a
+user component. When an installed pack has a newer definition than a document,
+**Update components from packs** replaces it.
+
+Native packs live in `components/` beside `config.toml`
+(`~/.config/fleece/components/` on Linux), with the order in
+`components/load-order.toml`. The installed `components/default/` folder is a
+reference copy; FLEECE always uses its embedded defaults.
+
 ## Diagram style and labels
 
 The editor retains its original canvas: sans-serif labels, rectangular terminal
@@ -556,17 +606,15 @@ documents contain no simulation values.
 
 ## Extending the editor
 
-Register components in `src/model/components.rs`: add the kind to `Kind::ALL`
-and define its name, shortcut, group, default ports and `Ports` count rule
-in `Kind::definition`. Validation and the inspector's width controls read that rule. A `BodyLayout`
-(terminal, gate, block, register or joint) chooses the shared size and pin rules,
-which the editor and exports apply with separate proportions. Captions, fixed default
-pin names and whether users may rename pins are also catalog fields. Gates also name a `GateShape` and output inversion there;
-both renderers draw gate bodies, XOR back curves and bubbles from that shared
-description, and output-bubble toggling finds the paired kind through it. The
-library groups components from that catalog, and
-keyboard placement resolves the same shortcuts. Implement specialized pin names and symbols in the model and rendering modules as needed. Keep export
-geometry separate from interactive geometry.
+Components are data. Each one is a TOML file in a component pack, and the
+default components are the embedded pack in `components/default/`. A definition
+chooses a built-in symbol, group, default ports, a `ports` count rule, caption,
+default pin names and whether pins may be renamed; validation, the inspector's
+width controls, both geometries and both renderers read those fields. `Kind` is
+a small handle that dereferences to its `ComponentDefinition`. Packs are loaded
+into a `Catalog` (`src/model/packs.rs`) whose load order decides library order
+and shortcut ownership. Only a new built-in symbol needs code: a `Symbol`
+variant with its geometry and drawing.
 
 Add editor shortcuts to the global or canvas binding table in
 `src/app/keyboard.rs`, then implement their action in `perform_action`. Global
@@ -615,6 +663,7 @@ Documents contain diagram structure and annotations. Removed simulation fields
 (`value`, `register` state and `truth_table`), `[editor].dark`, signal theme colors
 and the old `d_flip_flop` kind alias are rejected. XOR gates require two inputs.
 Older files containing these fields need updating before opening; FLEECE does
-not automatically migrate them. Current examples show the supported format.
+not automatically migrate them. Documents using pack components embed those
+definitions under `[[circuit.components]]`. Current examples show the supported format.
 Save/export history is read only from the FLEECE state location; themes are
 configured through `~/.config/fleece/config.toml` and the adjacent `themes/` folder.

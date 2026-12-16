@@ -13,7 +13,7 @@ pub use fsm::{STATE_RADIUS, TransitionGeometry, build_fsm_scene, transition_geom
 pub(crate) use gate::{AndFront, BUBBLE_RADIUS, GateSymbol};
 
 use crate::model::{
-    BodyLayout, Circuit, Endpoint, GateShape, Kind, Node, Point,
+    BodyLayout, Circuit, Endpoint, GateShape, Kind, Node, Point, Symbol,
     layout::{self, LayoutMetrics},
 };
 use ab_glyph::{Font, FontRef, ScaleFont};
@@ -504,7 +504,7 @@ pub fn endpoint_color(circuit: &Circuit, endpoint: Endpoint) -> Color {
 const EXPORT_LAYOUT: LayoutMetrics = LayoutMetrics {
     lead: 16.0,
     terminal: Point { x: 96.0, y: 40.0 },
-    gate: |node| match node.kind.gate_symbol().map(|gate| gate.shape) {
+    gate: |node| match node.kind.gate().map(|gate| gate.shape) {
         Some(GateShape::Buffer) => Point::new(64.0, 64.0),
         _ => Point::new(84.0, 72.0_f32.max((node.inputs + 1) as f32 * 20.0)),
     },
@@ -707,8 +707,8 @@ fn body_path(node: &Node) -> PathData {
     let h = size.y;
     let w = size.x;
     let p = Point::new;
-    match node.kind {
-        Kind::Mux => PathData(vec![
+    match node.kind.symbol {
+        Symbol::Mux => PathData(vec![
             Cmd::Move(p(0.0, 0.0)),
             Cmd::Line(p(w, 18.0)),
             Cmd::Line(p(w, h - 18.0)),
@@ -732,7 +732,7 @@ fn draw_node(
     node: &Node,
     drivers: &std::collections::BTreeMap<Endpoint, Endpoint>,
 ) {
-    if node.kind == Kind::Joint {
+    if node.kind == Kind::JOINT {
         draw_joint(
             scene,
             node.position,
@@ -749,8 +749,8 @@ fn draw_node(
     }
     let size = diagram_size(node);
     let p = |x, y| Point::new(node.position.x + x, node.position.y + y);
-    if matches!(node.kind, Kind::Input | Kind::Output) {
-        let input = node.kind == Kind::Input;
+    if matches!(node.kind, Kind::INPUT | Kind::OUTPUT) {
+        let input = node.kind == Kind::INPUT;
         let endpoint = Endpoint {
             node: node.id,
             port: 0,
@@ -865,7 +865,7 @@ fn draw_node(
         scene.text(p(size.x / 2.0, -20.0), &node.label, 20.0, INK);
     }
     // Register symbols are identified by their D/Q/CLK pins, so exports omit "DFF".
-    match (node.kind.caption(), node.kind.layout()) {
+    match (node.kind.caption.as_deref(), node.kind.layout()) {
         (Some(caption), BodyLayout::Terminal) => scene.text(center, caption, 23.0, INK),
         (Some(caption), BodyLayout::Block) => {
             scene.styled_text(center, caption, 15.0, INK, TextStyle::Serif)

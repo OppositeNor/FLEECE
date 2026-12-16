@@ -54,6 +54,10 @@ files live in `web/pkg/`, which is ignored by Git.
 - **View → Theme:** select a built-in or upload custom theme TOML. Successful
   theme choices, custom palette source, export options and recent download names
   persist in this origin's `localStorage`, under `fleece.preferences.v1`.
+- **Components → Import pack…:** choose a pack folder. Its top-level `.toml`
+  files are validated and stored, with the pack load order, in browser
+  preferences (at most 4 MiB in total). **Remove imported pack** deletes one.
+  Invalid packs leave the stored packs unchanged.
 - **Clipboard:** Ctrl/Command+X/C/V uses browser clipboard facilities for both
   selected diagram objects and text fields. Browser permissions still apply.
 - **Navigation:** selection, repeated placement, Wire/Drag modes, scroll panning,

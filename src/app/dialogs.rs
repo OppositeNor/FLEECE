@@ -101,10 +101,11 @@ impl Editor {
                     if edit.changed() {
                         self.palette_index = 0;
                     }
-                    let kinds: Vec<_> = Kind::ALL
-                        .into_iter()
+                    let kinds: Vec<_> = self
+                        .catalog
+                        .library()
                         .filter(|k| {
-                            k.name()
+                            k.name
                                 .to_lowercase()
                                 .contains(&self.palette_query.to_lowercase())
                         })
@@ -128,7 +129,7 @@ impl Editor {
                                 if ui
                                     .selectable_label(
                                         i == self.palette_index,
-                                        format!("{:<22} {}", kind.name(), kind.shortcut()),
+                                        format!("{:<22} {}", kind.name, kind.shortcut),
                                     )
                                     .clicked()
                                 {
@@ -383,6 +384,7 @@ impl Editor {
                 FileMode::Save => "Save circuit",
                 FileMode::Export => "Export circuit image",
                 FileMode::Theme => "Load UI theme",
+                FileMode::Pack => "Import component pack",
             });
             ui.horizontal(|ui| {
                 if ui.button("↑ Parent").clicked()
@@ -465,6 +467,15 @@ impl Editor {
                 });
             ui.separator();
             let mut name_submitted = false;
+            if dialog.mode == FileMode::Pack {
+                ui.label(
+                    RichText::new(format!(
+                        "Open the pack folder, then import it. The folder name becomes the pack name; {LOCK_FILE} limits which files load."
+                    ))
+                    .small()
+                    .weak(),
+                );
+            } else {
             ui.horizontal(|ui| {
                 ui.label("File name");
                 let name =
@@ -479,6 +490,7 @@ impl Editor {
                     dialog.overwrite = false;
                 }
             });
+            }
             if dialog.mode == FileMode::Export {
                 self.export_settings(ui);
             }
@@ -501,6 +513,7 @@ impl Editor {
                         FileMode::Save => "Save",
                         FileMode::Export => "Export",
                         FileMode::Theme => "Load theme",
+                        FileMode::Pack => "Import this folder",
                     }
                 };
                 if ui.button(label).clicked() || name_submitted {
@@ -512,6 +525,14 @@ impl Editor {
             });
         });
         if cancel {
+            return;
+        }
+        if submit && dialog.mode == FileMode::Pack {
+            match self.import_component_pack(&dialog.directory) {
+                Ok(()) => return,
+                Err(error) => dialog.error = error,
+            }
+            self.file_dialog = Some(dialog);
             return;
         }
         if submit {

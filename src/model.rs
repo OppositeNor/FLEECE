@@ -13,9 +13,15 @@ mod attachment;
 mod bus;
 mod components;
 pub(crate) mod layout;
+mod packs;
+pub use packs::{
+    Catalog, ComponentPack, LOCK_VERSION, MAX_COMPONENT_FILE, MAX_PACK_FILES, PackLock,
+};
 mod routing;
 pub use components::{
-    BodyLayout, ComponentDefinition, ComponentGroup, Gate, GateShape, Kind, PortRange, Ports,
+    BodyLayout, COMPONENT_VERSION, ComponentDefinition, ComponentGroup, DEFAULT_PACK, Gate,
+    GateShape, Kind, LOCK_FILE, MAX_CAPTION, MAX_COMPONENT_ID, MAX_COMPONENT_PINS, PortRange,
+    Ports, Symbol, default_pack_files, valid_component_id, valid_shortcut,
 };
 mod fsm;
 pub use fsm::{Fsm, State, Transition};
@@ -153,10 +159,10 @@ impl Node {
         Self {
             id,
             kind,
-            label: if kind == Kind::Joint {
+            label: if kind == Kind::JOINT {
                 String::new()
             } else {
-                kind.name().into()
+                kind.name.clone()
             },
             position,
             inputs,
@@ -218,12 +224,12 @@ impl Node {
             _ => {}
         }
         let defaults = if output {
-            definition.output_names
+            &definition.output_names
         } else {
-            definition.input_names
+            &definition.input_names
         };
-        match defaults.get(port) {
-            Some(name) => (*name).into(),
+        match defaults.get(port).filter(|name| !name.trim().is_empty()) {
+            Some(name) => name.clone(),
             None if output => format!("Y_{port}"),
             None => char::from(b'A' + port as u8).to_string(),
         }
@@ -231,9 +237,13 @@ impl Node {
     /// Mux input count encodes 2^bits data pins followed by bits selector pins.
     /// S_0 is the least significant selection bit.
     pub fn mux_select_bits(&self) -> usize {
-        (1..=3)
+        let bits = match self.kind.ports {
+            Ports::Selector { bits } => bits,
+            _ => PortRange::new(1, 3),
+        };
+        bits.range()
             .find(|bits| self.inputs == (1 << bits) + bits)
-            .unwrap_or(1)
+            .unwrap_or(bits.min)
     }
     /// Set mux data/selector port counts for a supported width of 1–3 selector bits.
     /// Use [`Circuit::resize_mux`] to validate the width and preserve attached wiring.
@@ -266,18 +276,18 @@ impl Node {
     /// ```
     /// use fleece::model::{Kind, Node, Point};
     ///
-    /// let mut node = Node::new(1, Kind::Module, Point::default());
+    /// let mut node = Node::new(1, Kind::MODULE, Point::default());
     /// node.set_port_name(false, 1, "CLK").unwrap();
     /// assert_eq!(node.port_name(false, 1), "CLK");
     /// node.set_port_name(false, 1, "").unwrap();
     /// assert_eq!(node.port_name(false, 1), "B");
-    /// assert!(Node::new(2, Kind::And, Point::default())
+    /// assert!(Node::new(2, Kind::AND, Point::default())
     ///     .set_port_name(false, 0, "J")
     ///     .is_err());
     /// ```
     pub fn set_port_name(&mut self, output: bool, port: usize, name: &str) -> Result<(), String> {
         let count = if output { self.outputs } else { self.inputs };
-        if !self.kind.renamable_pins() || port >= count {
+        if !self.kind.renamable_pins || port >= count {
             return Err("Pin names require an available custom-module pin.".into());
         }
         if !valid_pin_name(name) {
@@ -326,7 +336,7 @@ impl Node {
     /// output inversion is represented by the gate kind.
     pub fn bubble(&self, output: bool, port: usize) -> bool {
         if output {
-            port == 0 && self.kind.inverted_output()
+            port == 0 && self.kind.inverted
         } else {
             self.input_bubbles.get(port).copied().unwrap_or(false)
         }
@@ -337,18 +347,23 @@ impl Node {
     ///
     /// # Errors
     ///
-    /// Returns an error when the component is not a supported gate or the requested
-    /// pin is outside that component's port range.
+    /// Returns an error when the component is not a supported gate, the requested
+    /// pin is outside that component's port range, or an output change has no
+    /// partner kind with the opposite inversion in the component's pack.
     pub fn set_bubble(&mut self, output: bool, port: usize, value: bool) -> Result<(), String> {
-        if !self.kind.gate() || port >= if output { self.outputs } else { self.inputs } {
+        if self.kind.gate().is_none() || port >= if output { self.outputs } else { self.inputs } {
             return Err("Bubbles require an available logic-gate pin.".into());
         }
         if output {
-            // Every gate shape has a plain and an inverted catalog kind.
-            self.kind = self
-                .kind
-                .with_output_inversion(value)
-                .expect("gate shapes have plain and inverted kinds");
+            // Output inversion switches to the pack's kind with the same shape.
+            self.kind = self.kind.with_output_inversion(value).ok_or_else(|| {
+                format!(
+                    "The {} pack has no {} variant of {}.",
+                    self.kind.pack(),
+                    if value { "inverted" } else { "non-inverted" },
+                    self.kind.name
+                )
+            })?;
         } else {
             self.input_bubbles.resize(self.inputs, false);
             self.input_bubbles[port] = value;
@@ -403,7 +418,11 @@ fn default_horizontal_first() -> bool {
 
 /// Persisted diagram content. Logic uses `nodes`/`wires`; an FSM uses `fsm`.
 /// Editor view settings and native preferences belong outside this structure.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+///
+/// Serialization also writes `[[circuit.components]]`: the definitions of the
+/// non-default components the nodes use (see [`Circuit::embedded_components`]),
+/// so documents open and export without the packs installed.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Circuit {
     /// Diagram title, up to 200 printable characters.
@@ -416,7 +435,44 @@ pub struct Circuit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fsm: Option<Fsm>,
 }
+impl Serialize for Circuit {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        fn no_fsm(fsm: &&Option<Fsm>) -> bool {
+            fsm.is_none()
+        }
+        #[derive(Serialize)]
+        struct Repr<'a> {
+            title: &'a str,
+            nodes: &'a [Node],
+            wires: &'a [Wire],
+            #[serde(skip_serializing_if = "no_fsm")]
+            fsm: &'a Option<Fsm>,
+            #[serde(skip_serializing_if = "Vec::is_empty")]
+            components: Vec<&'static ComponentDefinition>,
+        }
+        Repr {
+            title: &self.title,
+            nodes: &self.nodes,
+            wires: &self.wires,
+            fsm: &self.fsm,
+            components: self.embedded_components(),
+        }
+        .serialize(serializer)
+    }
+}
+
 impl Circuit {
+    /// Definitions of the non-default components used by nodes, in first-use order.
+    /// These are written to `[[circuit.components]]` when the circuit is saved.
+    pub fn embedded_components(&self) -> Vec<&'static ComponentDefinition> {
+        let mut kinds: Vec<Kind> = Vec::new();
+        for node in &self.nodes {
+            if !node.kind.is_default() && !kinds.contains(&node.kind) {
+                kinds.push(node.kind);
+            }
+        }
+        kinds.into_iter().map(Kind::definition).collect()
+    }
     /// Create empty logic-diagram content without editor settings.
     pub fn empty() -> Self {
         Self {
@@ -451,7 +507,7 @@ impl Circuit {
         let node = self
             .node_mut(id)
             .ok_or("Selection width changes require a multiplexer.")?;
-        let Ports::Selector { bits } = node.kind.ports() else {
+        let Ports::Selector { bits } = node.kind.ports else {
             return Err("Selection width changes require a multiplexer.".into());
         };
         if !bits.contains(select_bits) {
@@ -490,7 +546,7 @@ impl Circuit {
         let node = self
             .node_mut(id)
             .ok_or("Width changes require a D-flip-flop.")?;
-        let Ports::Register { bits: range } = node.kind.ports() else {
+        let Ports::Register { bits: range } = node.kind.ports else {
             return Err("Width changes require a D-flip-flop.".into());
         };
         if !range.contains(bits) {
@@ -527,12 +583,12 @@ impl Circuit {
     pub fn add(&mut self, kind: Kind, position: Point) -> u64 {
         let id = self.nodes.iter().map(|n| n.id).max().unwrap_or(0) + 1;
         let mut node = Node::new(id, kind, position);
-        if matches!(kind, Kind::Input | Kind::Output) {
+        if matches!(kind, Kind::INPUT | Kind::OUTPUT) {
             // These are placement conveniences, not uniqueness constraints.
             // Count each terminal kind separately; names may intentionally repeat
             // after deletion, manual renaming, duplication or clipboard paste.
             let number = self.nodes.iter().filter(|node| node.kind == kind).count() + 1;
-            node.label = format!("{} {number}", kind.name());
+            node.label = format!("{} {number}", kind.name);
         }
         self.nodes.push(node);
         id
@@ -554,7 +610,7 @@ impl Circuit {
         if from.node == to.node
             && !self
                 .node(from.node)
-                .is_some_and(|node| node.kind == Kind::Register && to.port < node.outputs)
+                .is_some_and(|node| node.kind.symbol == Symbol::Register && to.port < node.outputs)
         {
             return Err("Only a D-flip-flop Q output can feed its own D input.".into());
         }
@@ -590,7 +646,7 @@ impl Circuit {
         position: Point,
     ) -> Result<u64, String> {
         let mut working = self.clone();
-        let id = working.add(Kind::Joint, position);
+        let id = working.add(Kind::JOINT, position);
         working.node_mut(id).unwrap().label.clear();
         let joint = Endpoint { node: id, port: 0 };
         let (from, to) = if output {
@@ -624,7 +680,7 @@ impl Circuit {
             .cloned()
             .ok_or("Wire is unavailable.")?;
         let mut working = self.clone();
-        let id = working.add(Kind::Joint, position);
+        let id = working.add(Kind::JOINT, position);
         working.node_mut(id).unwrap().label.clear();
         let pin = Endpoint { node: id, port: 0 };
         working.wires[wire] = Wire {
@@ -662,7 +718,7 @@ impl Circuit {
         let mut seen = BTreeSet::new();
         while self
             .node(endpoint.node)
-            .is_some_and(|n| n.kind == Kind::Joint)
+            .is_some_and(|n| n.kind == Kind::JOINT)
             && seen.insert(endpoint.node)
         {
             let Some(wire) = self.wires.iter().find(|w| w.to.node == endpoint.node) else {
@@ -678,7 +734,7 @@ impl Circuit {
     pub fn delete(&mut self, ids: &BTreeSet<u64>) {
         // Removing a joint removes the routing control while preserving branches.
         for id in ids {
-            if !self.node(*id).is_some_and(|n| n.kind == Kind::Joint) {
+            if !self.node(*id).is_some_and(|n| n.kind == Kind::JOINT) {
                 continue;
             }
             self.splice_joint(*id);
@@ -688,7 +744,7 @@ impl Circuit {
         let register_data: BTreeMap<_, _> = self
             .nodes
             .iter()
-            .filter(|n| n.kind == Kind::Register)
+            .filter(|n| n.kind.symbol == Symbol::Register)
             .map(|n| (n.id, n.outputs))
             .collect();
         self.wires.retain(|w| {
@@ -843,10 +899,10 @@ impl Circuit {
             .iter()
             .filter(|wire| {
                 self.node(wire.from.node)
-                    .is_none_or(|node| node.kind != Kind::Register)
+                    .is_none_or(|node| node.kind.symbol != Symbol::Register)
                     || self
                         .node(wire.to.node)
-                        .is_some_and(|node| node.kind == Kind::Output)
+                        .is_some_and(|node| node.kind == Kind::OUTPUT)
             })
             .map(|wire| (wire.from.node, wire.to.node))
             .collect();
@@ -887,12 +943,12 @@ impl Circuit {
     pub fn half_adder() -> Self {
         let mut c = Self::empty();
         c.title = "Half adder".into();
-        let a = c.add(Kind::Input, Point::new(60.0, 80.0));
-        let b = c.add(Kind::Input, Point::new(60.0, 360.0));
-        let xor = c.add(Kind::Xor, Point::new(360.0, 60.0));
-        let and = c.add(Kind::And, Point::new(360.0, 260.0));
-        let sum = c.add(Kind::Output, Point::new(680.0, 60.0));
-        let carry = c.add(Kind::Output, Point::new(680.0, 260.0));
+        let a = c.add(Kind::INPUT, Point::new(60.0, 80.0));
+        let b = c.add(Kind::INPUT, Point::new(60.0, 360.0));
+        let xor = c.add(Kind::XOR, Point::new(360.0, 60.0));
+        let and = c.add(Kind::AND, Point::new(360.0, 260.0));
+        let sum = c.add(Kind::OUTPUT, Point::new(680.0, 60.0));
+        let carry = c.add(Kind::OUTPUT, Point::new(680.0, 260.0));
         for (id, label) in [
             (a, "A"),
             (b, "B"),
@@ -1032,6 +1088,18 @@ impl Document {
         {
             return fail("Circuit title must contain at most 200 printable characters.");
         }
+        let mut component_ids = BTreeMap::new();
+        for kind in self.circuit.nodes.iter().map(|node| node.kind) {
+            if component_ids
+                .insert(kind.definition().id.as_str(), kind)
+                .is_some_and(|other| other != kind)
+            {
+                return Err(format!(
+                    "The document uses two different definitions of component '{}'; update its components to one version.",
+                    kind.id
+                ));
+            }
+        }
         if let Some(fsm) = &self.circuit.fsm {
             if !self.circuit.nodes.is_empty() || !self.circuit.wires.is_empty() {
                 return fail("FSM documents cannot also contain logic circuit blocks or wires.");
@@ -1049,11 +1117,12 @@ impl Document {
             {
                 return fail("Invalid block position or label (maximum 80 printable characters).");
             }
-            if n.input_bubbles.len() > n.inputs || (!n.input_bubbles.is_empty() && !n.kind.gate()) {
+            if n.input_bubbles.len() > n.inputs
+                || (!n.input_bubbles.is_empty() && n.kind.gate().is_none())
+            {
                 return fail("Input bubbles require available logic-gate input pins.");
             }
-            if (!n.kind.renamable_pins()
-                && (!n.input_names.is_empty() || !n.output_names.is_empty()))
+            if (!n.kind.renamable_pins && (!n.input_names.is_empty() || !n.output_names.is_empty()))
                 || n.input_names.len() > n.inputs
                 || n.output_names.len() > n.outputs
             {
@@ -1086,7 +1155,7 @@ impl Document {
                     .is_some_and(|n| w.to.port < n.inputs)
                 || (w.from.node == w.to.node
                     && !self.circuit.node(w.from.node).is_some_and(|node| {
-                        node.kind == Kind::Register && w.to.port < node.outputs
+                        node.kind.symbol == Symbol::Register && w.to.port < node.outputs
                     }))
             {
                 return fail("Wire references an invalid block or pin.");
@@ -1118,7 +1187,65 @@ impl Document {
     /// Returns an error for malformed/unknown TOML fields or invalid document data.
     /// Unknown fields and unsupported component layouts are rejected.
     pub fn from_toml(text: &str) -> Result<Self, String> {
-        let doc: Self = toml::from_str(text).map_err(|e| format!("Invalid TOML: {e}"))?;
+        Self::from_toml_with(text, &Catalog::default())
+    }
+    /// Parse and validate diagram TOML, resolving component IDs against the
+    /// document's embedded `[[circuit.components]]` first, then `catalog`.
+    ///
+    /// Embedded definitions take precedence, so a document renders as saved even
+    /// when an installed pack has since changed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for malformed/unknown TOML fields, invalid or duplicate
+    /// embedded definitions, unknown component IDs or invalid document data.
+    pub fn from_toml_with(text: &str, catalog: &Catalog) -> Result<Self, String> {
+        Self::parse_with(text, catalog, &[])
+    }
+    /// Parse with `preferred` kinds resolving their IDs ahead of embedded
+    /// definitions, so pasted nodes reuse the definitions already in a document.
+    pub(crate) fn parse_with(
+        text: &str,
+        catalog: &Catalog,
+        preferred: &[Kind],
+    ) -> Result<Self, String> {
+        let mut table: toml::Table =
+            toml::from_str(text).map_err(|e| format!("Invalid TOML: {e}"))?;
+        let embedded = match table
+            .get_mut("circuit")
+            .and_then(toml::Value::as_table_mut)
+            .and_then(|circuit| circuit.remove("components"))
+        {
+            Some(value) => Vec::<ComponentDefinition>::deserialize(value)
+                .map_err(|e| format!("Invalid TOML: circuit.components: {e}"))?,
+            None => Vec::new(),
+        };
+        let mut scope = catalog.scope();
+        let mut embedded_ids = BTreeSet::new();
+        for definition in embedded {
+            if definition.pack() == DEFAULT_PACK {
+                return Err(format!(
+                    "Embedded component '{}' needs a pack-qualified ID; default components are built in.",
+                    definition.id
+                ));
+            }
+            if !embedded_ids.insert(definition.id.clone()) {
+                return Err(format!(
+                    "The document embeds component '{}' more than once.",
+                    definition.id
+                ));
+            }
+            let id = definition.id.clone();
+            let kind = Kind::register(definition)
+                .map_err(|e| format!("Embedded component '{id}': {e}"))?;
+            scope.insert(id, kind);
+        }
+        for kind in preferred {
+            scope.insert(kind.id.to_owned(), *kind);
+        }
+        let doc: Self = components::with_scope(scope, || {
+            Self::deserialize(toml::Value::Table(table)).map_err(|e| format!("Invalid TOML: {e}"))
+        })?;
         doc.validate()?;
         Ok(doc)
     }
@@ -1138,6 +1265,14 @@ impl Document {
     /// Returns an error for unreadable files, input over 8 MiB, invalid UTF-8,
     /// malformed TOML or invalid document data.
     pub fn load(path: &Path) -> Result<Self, String> {
+        Self::load_with(path, &Catalog::default())
+    }
+    /// Load like [`Self::load`], resolving component IDs as in [`Self::from_toml_with`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`Self::load`] and [`Self::from_toml_with`].
+    pub fn load_with(path: &Path, catalog: &Catalog) -> Result<Self, String> {
         use std::io::Read;
         let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
         let mut bytes = Vec::new();
@@ -1147,7 +1282,10 @@ impl Document {
         if bytes.len() > 8 * 1024 * 1024 {
             return Err("File exceeds 8 MiB.".into());
         }
-        Self::from_toml(std::str::from_utf8(&bytes).map_err(|e| e.to_string())?)
+        Self::from_toml_with(
+            std::str::from_utf8(&bytes).map_err(|e| e.to_string())?,
+            catalog,
+        )
     }
     /// Validate and atomically replace a TOML document. The parent directory must
     /// already exist; overwrite prompts are the responsibility of the calling UI/CLI.

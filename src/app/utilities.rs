@@ -70,7 +70,8 @@ impl Editor {
             || self.confirm_unsaved
             || self.connect_dialog
             || self.help
-            || self.new_dialog;
+            || self.new_dialog
+            || self.component_draft.is_some();
         if let Some(p) = mouse {
             if response.rect.contains(p) && !modal && self.pointer_last != Some(p) {
                 self.cursor = self.world(p);

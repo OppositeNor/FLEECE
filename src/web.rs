@@ -12,6 +12,7 @@ use wasm_bindgen::{JsCast, prelude::*};
 extern "C" {
     fn install(callback: &js_sys::Function);
     fn pick_file(theme: bool);
+    fn pick_pack();
     #[wasm_bindgen(catch)]
     fn download(name: &str, mime: &str, bytes: &[u8]) -> Result<(), JsValue>;
     #[wasm_bindgen(catch)]
@@ -28,6 +29,8 @@ extern "C" {
 thread_local! {
     static EVENTS: RefCell<Vec<(String, String, String)>> = const { RefCell::new(Vec::new()) };
     static SETTINGS: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Files of a component pack being delivered by `pick_pack`.
+    static PACK_FILES: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Start the shared editor in the page's `fleece-canvas` element.
@@ -78,6 +81,14 @@ pub(super) fn receive(editor: &mut Editor, input: &mut egui::RawInput) {
         let result = match kind.as_str() {
             "document" => editor.import_document(&name, &text),
             "theme" => editor.import_theme(&text),
+            "pack-file" => {
+                PACK_FILES.with_borrow_mut(|files| files.push((name, text)));
+                Ok(())
+            }
+            "pack-end" => {
+                let files = PACK_FILES.with_borrow_mut(std::mem::take);
+                editor.import_component_pack_files(&name, files)
+            }
             "paste" => {
                 input.events.push(egui::Event::Paste(text));
                 Ok(())
@@ -95,6 +106,7 @@ pub(super) fn transfers(editor: &mut Editor) {
         match request {
             FileRequest::OpenDocument => pick_file(false),
             FileRequest::OpenTheme => pick_file(true),
+            FileRequest::OpenPack => pick_pack(),
             FileRequest::Download {
                 id,
                 name,

@@ -104,3 +104,28 @@ test('clipboard, storage and unsaved-close behavior stay in the browser', async 
     assert.equal(document.documentElement.dataset.fleece, 'ready');
     assert.equal(b.loading.hidden, true);
 });
+
+test('folder picks deliver top-level pack TOML files followed by the folder name', async () => {
+    const { api, events, children } = await browser();
+    const file = (path, text, size = text.length) => ({
+        name: path.split('/').pop(), webkitRelativePath: path, size,
+        arrayBuffer: async () => new TextEncoder().encode(text).buffer,
+    });
+    await api.importPack([
+        file('cpu/alu.toml', 'id = "alu"'),
+        file('cpu/component.lock.toml', 'lock_version = 1'),
+        file('cpu/notes.txt', 'skip'),
+        file('cpu/nested/deep.toml', 'skip'),
+    ]);
+    assert.deepEqual(events, [
+        ['pack-file', 'alu.toml', 'id = "alu"'],
+        ['pack-file', 'component.lock.toml', 'lock_version = 1'],
+        ['pack-end', 'cpu', ''],
+    ]);
+    events.length = 0;
+    await api.importPack([file('cpu/huge.toml', 'x', 300 * 1024)]);
+    assert.equal(events[0][0], 'error');
+    api.pick_pack();
+    assert.equal(children.at(-1).webkitdirectory, true);
+    assert.equal(children.at(-1).clicked, true);
+});

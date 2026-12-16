@@ -13,8 +13,8 @@ fn endpoint(node: u64, port: usize) -> Endpoint {
 #[test]
 fn feedback_and_floating_inputs_validate_and_can_be_arranged() {
     let mut circuit = Circuit::empty();
-    let a = circuit.add(Kind::Not, Point::default());
-    let b = circuit.add(Kind::Not, Point::new(200.0, 0.0));
+    let a = circuit.add(Kind::NOT, Point::default());
+    let b = circuit.add(Kind::NOT, Point::new(200.0, 0.0));
     circuit.connect(endpoint(a, 0), endpoint(b, 0)).unwrap();
     circuit.connect(endpoint(b, 0), endpoint(a, 0)).unwrap();
     Document::new(circuit.clone()).validate().unwrap();
@@ -51,7 +51,7 @@ fn toml_roundtrip_preserves_layout_modules_and_routes() {
     let mut document = Document::new(Circuit::half_adder());
     document.editor.layout = Layout::LibraryRight;
     document.editor.zoom = 0.75;
-    let module = document.circuit.add(Kind::Module, Point::new(-100.0, 50.0));
+    let module = document.circuit.add(Kind::MODULE, Point::new(-100.0, 50.0));
     document
         .circuit
         .node_mut(module)
@@ -82,7 +82,7 @@ fn validation_rejects_broken_ids_pins_drivers_and_port_counts() {
         .push(document.circuit.wires[0].clone());
     assert!(document.validate().is_err());
     let mut document = Document::new(Circuit::empty());
-    let module = document.circuit.add(Kind::Module, Point::default());
+    let module = document.circuit.add(Kind::MODULE, Point::default());
     document.circuit.node_mut(module).unwrap().outputs = 5;
     assert!(document.validate().is_err());
 }
@@ -151,7 +151,7 @@ fn png_is_cropped_transparent_when_requested_and_independent_of_editor_view() {
 #[test]
 fn vector_export_embeds_outlines_and_handles_negative_positions_and_labels() {
     let mut circuit = Circuit::empty();
-    let id = circuit.add(Kind::Input, Point::new(-200.0, -100.0));
+    let id = circuit.add(Kind::INPUT, Point::new(-200.0, -100.0));
     circuit.node_mut(id).unwrap().label = "A < B & C".into();
     let svg = export::svg(&circuit, ExportOptions::default()).unwrap();
     assert!(svg.contains("A &lt; B &amp; C"));
@@ -194,13 +194,13 @@ fn document_validation_applies_each_kind_port_rule() {
         circuit.node_mut(id).unwrap().resize_ports(inputs, outputs);
         Document::new(circuit).validate().is_ok()
     };
-    for kind in Kind::ALL {
+    for kind in Kind::defaults().filter(|kind| kind.group != ComponentGroup::Internal) {
         let definition = kind.definition();
         assert!(
             validates(kind, definition.inputs, definition.outputs),
             "{kind:?} defaults"
         );
-        match kind.ports() {
+        match kind.ports {
             Ports::Fixed => {
                 assert!(!validates(kind, definition.inputs + 1, definition.outputs));
                 assert!(!validates(kind, definition.inputs, definition.outputs + 1));
@@ -234,10 +234,10 @@ fn document_validation_applies_each_kind_port_rule() {
         }
     }
     // XOR has a fixed two-input rule even though other gates are configurable.
-    assert_eq!(Kind::Xor.ports(), Ports::Fixed);
-    assert!(!validates(Kind::Xor, 3, 1));
+    assert_eq!(Kind::XOR.ports, Ports::Fixed);
+    assert!(!validates(Kind::XOR, 3, 1));
     let mut circuit = Circuit::empty();
-    let and = circuit.add(Kind::And, Point::default());
+    let and = circuit.add(Kind::AND, Point::default());
     assert!(circuit.resize_mux(and, 2).is_err());
     assert!(circuit.resize_register(and, 2).is_err());
 }

@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 
 fn diagram() -> Document {
     let mut circuit = Circuit::empty();
-    circuit.add(Kind::Input, Point::new(100.0, 200.0));
-    circuit.add(Kind::Output, Point::new(600.0, 400.0));
+    circuit.add(Kind::INPUT, Point::new(100.0, 200.0));
+    circuit.add(Kind::OUTPUT, Point::new(600.0, 400.0));
     circuit
         .connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
         .unwrap();
@@ -145,7 +145,7 @@ fn bus_metadata_survives_history_copy_split_and_joint_removal() {
 fn register_exports_omit_component_bit_count_captions() {
     for bits in 1..=8 {
         let mut circuit = Circuit::empty();
-        let id = circuit.add(Kind::Register, Point::default());
+        let id = circuit.add(Kind::REGISTER, Point::default());
         circuit.resize_register(id, bits).unwrap();
         let scene = export::export_scene(&circuit, ExportOptions::default())
             .unwrap()
@@ -162,7 +162,7 @@ fn bus_positions_transfer_across_joint_branches_and_roundtrip() {
         .circuit
         .insert_joint(0, Point::new(400.0, 220.0), vec![], vec![])
         .unwrap();
-    let output = document.circuit.add(Kind::Output, Point::new(600.0, 600.0));
+    let output = document.circuit.add(Kind::OUTPUT, Point::new(600.0, 600.0));
     document
         .circuit
         .connect(
@@ -239,8 +239,8 @@ fn marker_projects_around_elbows_and_cannot_move_to_an_unrelated_wire() {
     assert!((fraction - 0.75).abs() < 0.001);
     let mut document = diagram();
     document.circuit.wires[0].bus_width = Some(8);
-    let a = document.circuit.add(Kind::Input, Point::new(100.0, 500.0));
-    let b = document.circuit.add(Kind::Output, Point::new(600.0, 100.0));
+    let a = document.circuit.add(Kind::INPUT, Point::new(100.0, 500.0));
+    let b = document.circuit.add(Kind::OUTPUT, Point::new(600.0, 100.0));
     document
         .circuit
         .connect(Endpoint { node: a, port: 0 }, Endpoint { node: b, port: 0 })

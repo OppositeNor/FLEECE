@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn preview_matches_png_pixels_and_updates_export_settings() {
         let mut circuit = Circuit::empty();
-        circuit.add(crate::model::Kind::Input, crate::model::Point::default());
+        circuit.add(crate::model::Kind::INPUT, crate::model::Point::default());
         let options = ExportOptions {
             scale: 1,
             ..Default::default()
@@ -340,9 +340,9 @@ mod tests {
     #[test]
     fn preview_is_bounded_even_when_full_png_is_too_large() {
         let mut circuit = Circuit::empty();
-        circuit.add(crate::model::Kind::Input, crate::model::Point::default());
+        circuit.add(crate::model::Kind::INPUT, crate::model::Point::default());
         circuit.add(
-            crate::model::Kind::Output,
+            crate::model::Kind::OUTPUT,
             crate::model::Point::new(90_000.0, 90_000.0),
         );
         let thumbnail = preview(&circuit, ExportOptions::default()).unwrap();

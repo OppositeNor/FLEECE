@@ -110,14 +110,17 @@ fn bound_action(ctx: &egui::Context, bindings: &[Binding]) -> Option<Action> {
 /// The library and keyboard both read the component catalog. Exact shifted
 /// bindings take precedence over unshifted bindings, which allow a
 /// Shift fallback (e.g. Shift+I still places an input).
-fn component_shortcut(ctx: &egui::Context) -> Option<Kind> {
+///
+/// `kinds` are the catalog's shortcut owners, so components in collapsed library
+/// sections still respond and default-pack shortcuts cannot be overridden.
+fn component_shortcut(ctx: &egui::Context, kinds: &[Kind]) -> Option<Kind> {
     ctx.input(|input| {
         if input.modifiers.command || input.modifiers.alt {
             return None;
         }
         let lookup = |shifted: bool| {
-            Kind::ALL.into_iter().find(|kind| {
-                let shortcut = kind.shortcut();
+            kinds.iter().copied().find(|kind| {
+                let shortcut = kind.definition().shortcut.as_str();
                 let key = shortcut.strip_prefix("Shift+");
                 key.is_some() == shifted
                     && Key::from_name(key.unwrap_or(shortcut))
@@ -140,6 +143,7 @@ impl Editor {
             || self.connect_dialog
             || self.help
             || self.new_dialog
+            || self.component_draft.is_some()
         {
             return;
         }
@@ -305,7 +309,7 @@ impl Editor {
             self.place(true);
             return;
         }
-        if let Some(kind) = component_shortcut(ctx) {
+        if let Some(kind) = component_shortcut(ctx, &self.catalog.shortcut_owners()) {
             self.start_placing(kind);
         }
     }

@@ -135,7 +135,7 @@ fn custom_theme_files_reload_and_failed_loads_preserve_the_active_palette() {
 #[test]
 fn editor_symbols_use_grid_geometry_and_sans_serif_labels() {
     let mut circuit = Circuit::empty();
-    let id = circuit.add(Kind::Input, Point::default());
+    let id = circuit.add(Kind::INPUT, Point::default());
     circuit.node_mut(id).unwrap().label = "s_1".into();
     let node = circuit.node(id).unwrap();
     assert_eq!(node.size(), Point::new(80.0, 40.0));
@@ -185,7 +185,7 @@ fn original_dark_uses_dark_component_bodies_and_contrasting_outlines() {
         Theme::original(false).canvas.gate_fill,
         Color([255, 255, 255, 255])
     );
-    for kind in Kind::ALL {
+    for kind in Kind::defaults().filter(|kind| kind.group != ComponentGroup::Internal) {
         let mut circuit = Circuit::empty();
         circuit.add(kind, Point::default());
         let scene = build_editor_scene(&circuit, &dark.canvas);

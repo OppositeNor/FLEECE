@@ -1,0 +1,11 @@
+component_version = 1
+id = "module"
+name = "Custom module"
+shortcut = "U"
+group = "modules"
+symbol = "block"
+inputs = 2
+outputs = 1
+ports = { rule = "module", inputs = { min = 2, max = 6 }, outputs = { min = 1, max = 4 } }
+caption = "f"
+renamable_pins = true

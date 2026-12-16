@@ -1,0 +1,10 @@
+component_version = 1
+id = "nor"
+name = "NOR"
+shortcut = "Shift+R"
+group = "gates"
+symbol = "or"
+inverted = true
+inputs = 2
+outputs = 1
+ports = { rule = "inputs", min = 2, max = 6 }

@@ -1,0 +1,10 @@
+component_version = 1
+id = "mux"
+name = "Multiplexer"
+shortcut = "M"
+group = "modules"
+symbol = "mux"
+inputs = 3
+outputs = 1
+ports = { rule = "selector", bits = { min = 1, max = 3 } }
+caption = "MUX"

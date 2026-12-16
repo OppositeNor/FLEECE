@@ -3,7 +3,7 @@ use fleece::{app::Editor, export::ExportOptions, model::*, theme::Theme};
 #[test]
 fn loading_current_documents_never_changes_names_pins_or_connectivity() {
     let mut circuit = Circuit::empty();
-    let id = circuit.add(Kind::Register, Point::new(100.0, 100.0));
+    let id = circuit.add(Kind::REGISTER, Point::new(100.0, 100.0));
     circuit.node_mut(id).unwrap().label = format!("State register {id}");
     circuit.resize_register(id, 3).unwrap();
     circuit
@@ -41,7 +41,7 @@ fn loading_current_documents_never_changes_names_pins_or_connectivity() {
 #[test]
 fn retired_fields_and_unsupported_pin_layouts_are_rejected() {
     let mut circuit = Circuit::empty();
-    let id = circuit.add(Kind::Register, Point::default());
+    let id = circuit.add(Kind::REGISTER, Point::default());
     let document = Document::new(circuit);
     let value: toml::Value = toml::from_str(&document.to_toml().unwrap()).unwrap();
     for (key, retired) in [
@@ -74,7 +74,7 @@ fn retired_fields_and_unsupported_pin_layouts_are_rejected() {
         .insert("dark".into(), toml::Value::Boolean(true));
     assert!(Document::from_toml(&toml::to_string(&invalid).unwrap()).is_err());
     let mut circuit = Circuit::empty();
-    let id = circuit.add(Kind::Xor, Point::default());
+    let id = circuit.add(Kind::XOR, Point::default());
     circuit.node_mut(id).unwrap().inputs = 3;
     assert!(Document::new(circuit).validate().is_err());
 }

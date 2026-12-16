@@ -353,13 +353,13 @@ fn gate_pin_bubbles_toggle_without_disconnects_and_are_undoable() {
     harness.click(original.node(4).unwrap().pin(true, 0), Modifiers::ALT);
     assert_eq!(
         harness.editor.document.circuit.node(4).unwrap().kind,
-        Kind::Nand
+        Kind::NAND
     );
     assert_eq!(harness.editor.document.circuit.wires, original.wires);
     harness.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(
         harness.editor.document.circuit.node(4).unwrap().kind,
-        Kind::And
+        Kind::AND
     );
     harness.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(harness.editor.document.circuit, original);
@@ -370,8 +370,8 @@ fn wire_joints_can_be_dragged_added_in_route_order_deleted_and_undone() {
     use fleece::drawing::wire_points;
     let mut harness = Harness::new();
     let circuit = &mut harness.editor.document.circuit;
-    circuit.add(Kind::Input, Point::new(100.0, 200.0));
-    circuit.add(Kind::Output, Point::new(500.0, 400.0));
+    circuit.add(Kind::INPUT, Point::new(100.0, 200.0));
+    circuit.add(Kind::OUTPUT, Point::new(500.0, 400.0));
     circuit
         .connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
         .unwrap();
@@ -393,7 +393,7 @@ fn wire_joints_can_be_dragged_added_in_route_order_deleted_and_undone() {
     harness.frame(vec![Event::PointerMoved(harness.screen(destination))]);
     harness.pointer(destination, false, Modifiers::NONE);
     let moved = harness.editor.document.circuit.clone();
-    let persistent = moved.nodes.iter().find(|n| n.kind == Kind::Joint).unwrap();
+    let persistent = moved.nodes.iter().find(|n| n.kind == Kind::JOINT).unwrap();
     assert_eq!(persistent.position, destination);
     assert_eq!(moved.joint_degree(persistent.id), 2);
     assert_eq!(moved.wires.len(), 2);
@@ -430,7 +430,7 @@ fn wire_joints_can_be_dragged_added_in_route_order_deleted_and_undone() {
     let joint = split
         .nodes
         .iter()
-        .find(|n| n.kind == Kind::Joint && n.position == Point::new(240.0, 220.0))
+        .find(|n| n.kind == Kind::JOINT && n.position == Point::new(240.0, 220.0))
         .unwrap();
     assert_eq!(joint.position, Point::new(240.0, 220.0));
     assert_eq!(split.wires.len(), moved.wires.len() + 1);
@@ -486,7 +486,7 @@ fn module_pin_names_are_typed_in_the_inspector_as_one_undoable_edit() {
     harness.key(Key::U, Modifiers::NONE);
     harness.key(Key::Enter, Modifiers::NONE);
     let node = harness.editor.document.circuit.nodes[0].id;
-    assert_eq!(harness.editor.document.circuit.nodes[0].kind, Kind::Module);
+    assert_eq!(harness.editor.document.circuit.nodes[0].kind, Kind::MODULE);
     let field = egui::Id::unique(("pin_name", node, false, 1));
     harness.focus(field);
     // Canvas shortcuts such as W and X must not fire while typing a name.
@@ -535,7 +535,7 @@ fn keyboard_placement_undo_redo_works_without_input_toggling() {
     harness.key(Key::I, Modifiers::NONE);
     harness.key(Key::Enter, Modifiers::NONE);
     assert_eq!(harness.editor.document.circuit.nodes.len(), 1);
-    assert_eq!(harness.editor.document.circuit.nodes[0].kind, Kind::Input);
+    assert_eq!(harness.editor.document.circuit.nodes[0].kind, Kind::INPUT);
     harness.key(Key::Space, Modifiers::NONE);
     harness.key(Key::Z, Modifiers::COMMAND);
     assert!(harness.editor.document.circuit.nodes.is_empty());
@@ -544,7 +544,7 @@ fn keyboard_placement_undo_redo_works_without_input_toggling() {
     harness.key(Key::A, Modifiers::NONE);
     harness.key(Key::ArrowRight, Modifiers::NONE);
     harness.key(Key::Enter, Modifiers::NONE);
-    assert_eq!(harness.editor.document.circuit.nodes[1].kind, Kind::And);
+    assert_eq!(harness.editor.document.circuit.nodes[1].kind, Kind::AND);
     harness.editor.document.validate().unwrap();
 }
 
@@ -584,7 +584,7 @@ fn keyboard_register_placement_and_idle_keys_preserve_diagram() {
         harness.key(Key::Enter, Modifiers::NONE);
     }
     let circuit = &mut harness.editor.document.circuit;
-    assert_eq!(circuit.nodes[0].kind, Kind::Register);
+    assert_eq!(circuit.nodes[0].kind, Kind::REGISTER);
     circuit.resize_register(1, 1).unwrap();
     circuit
         .connect(Endpoint { node: 2, port: 0 }, Endpoint { node: 1, port: 0 })
@@ -805,10 +805,10 @@ fn joints_select_directly_and_shift_selection_moves_across_wires() {
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
     for (kind, p) in [
-        (Kind::Input, Point::new(100.0, 200.0)),
-        (Kind::Output, Point::new(600.0, 400.0)),
-        (Kind::Input, Point::new(100.0, 500.0)),
-        (Kind::Output, Point::new(600.0, 600.0)),
+        (Kind::INPUT, Point::new(100.0, 200.0)),
+        (Kind::OUTPUT, Point::new(600.0, 400.0)),
+        (Kind::INPUT, Point::new(100.0, 500.0)),
+        (Kind::OUTPUT, Point::new(600.0, 600.0)),
     ] {
         c.add(kind, p);
     }
@@ -834,7 +834,7 @@ fn joints_select_directly_and_shift_selection_moves_across_wires() {
     let joints: Vec<_> = moved
         .nodes
         .iter()
-        .filter(|n| n.kind == Kind::Joint)
+        .filter(|n| n.kind == Kind::JOINT)
         .collect();
     assert_eq!(joints.len(), 2);
     assert!(
@@ -857,7 +857,7 @@ fn joints_select_directly_and_shift_selection_moves_across_wires() {
         edited
             .nodes
             .iter()
-            .any(|n| n.kind == Kind::Joint && n.position == Point::new(480.0, 560.0))
+            .any(|n| n.kind == Kind::JOINT && n.position == Point::new(480.0, 560.0))
     );
     harness.key(Key::Delete, Modifiers::NONE);
     assert_eq!(harness.editor.document.circuit.nodes, original.nodes);
@@ -882,8 +882,8 @@ fn joints_select_directly_and_shift_selection_moves_across_wires() {
 fn box_selection_moves_blocks_and_automatic_joints_together() {
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
-    c.add(Kind::Input, Point::new(100.0, 200.0));
-    c.add(Kind::Output, Point::new(600.0, 400.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
+    c.add(Kind::OUTPUT, Point::new(600.0, 400.0));
     c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
         .unwrap();
     harness.frame(vec![]);
@@ -904,7 +904,7 @@ fn box_selection_moves_blocks_and_automatic_joints_together() {
     let moved = &harness.editor.document.circuit;
     assert_eq!(moved.nodes[0].position, Point::new(140.0, 240.0));
     assert_eq!(moved.nodes[1], original.nodes[1]);
-    let joint = moved.nodes.iter().find(|n| n.kind == Kind::Joint).unwrap();
+    let joint = moved.nodes.iter().find(|n| n.kind == Kind::JOINT).unwrap();
     assert_eq!(
         joint.position,
         Point::new(route[1].x + 40.0, route[1].y + 40.0).snapped()
@@ -917,15 +917,15 @@ fn box_selection_moves_blocks_and_automatic_joints_together() {
 
 #[test]
 fn editor_pins_use_distinct_grid_intersections_for_all_supported_port_counts() {
-    for kind in Kind::ALL {
+    for kind in Kind::defaults().filter(|kind| kind.group != ComponentGroup::Internal) {
         for width in 1..=8 {
             let mut node = Node::new(1, kind, Point::new(100.0, 200.0));
-            if kind == Kind::Register {
+            if kind == Kind::REGISTER {
                 node.resize_register(width);
             } else if kind.variable_inputs() {
                 node.resize_ports(
                     width.clamp(2, 6),
-                    if kind == Kind::Module {
+                    if kind == Kind::MODULE {
                         width.clamp(1, 4)
                     } else {
                         1
@@ -953,9 +953,9 @@ fn one_click_adds_a_shared_joint_and_multiple_branches_move_and_undo_together() 
     use fleece::drawing::wire_points;
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
-    c.add(Kind::Input, Point::new(100.0, 200.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
     for y in [200.0, 320.0, 440.0, 560.0] {
-        c.add(Kind::Output, Point::new(600.0, y));
+        c.add(Kind::OUTPUT, Point::new(600.0, y));
     }
     c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
         .unwrap();
@@ -969,7 +969,7 @@ fn one_click_adds_a_shared_joint_and_multiple_branches_move_and_undo_together() 
     let joint = split
         .nodes
         .iter()
-        .find(|n| n.kind == Kind::Joint)
+        .find(|n| n.kind == Kind::JOINT)
         .unwrap()
         .id;
     let origin = Point::new(300.0, 220.0);
@@ -1011,7 +1011,7 @@ fn one_click_adds_a_shared_joint_and_multiple_branches_move_and_undo_together() 
                 },
                 false
             ),
-            Kind::Input
+            Kind::INPUT
         );
     }
     harness.key(Key::V, Modifiers::NONE);
@@ -1071,7 +1071,7 @@ fn one_click_adds_a_shared_joint_and_multiple_branches_move_and_undo_together() 
                 },
                 false
             ),
-            Kind::Input
+            Kind::INPUT
         );
     }
     harness.key(Key::Z, Modifiers::COMMAND);
@@ -1090,9 +1090,9 @@ fn branching_can_start_at_an_input_and_finish_on_a_wire_or_routing_control() {
     for routing_control in [false, true] {
         let mut harness = Harness::new();
         let c = &mut harness.editor.document.circuit;
-        c.add(Kind::Input, Point::new(100.0, 200.0));
-        c.add(Kind::Output, Point::new(600.0, 400.0));
-        c.add(Kind::Output, Point::new(600.0, 560.0));
+        c.add(Kind::INPUT, Point::new(100.0, 200.0));
+        c.add(Kind::OUTPUT, Point::new(600.0, 400.0));
+        c.add(Kind::OUTPUT, Point::new(600.0, 560.0));
         c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
             .unwrap();
         let point = if routing_control {
@@ -1113,11 +1113,11 @@ fn branching_can_start_at_an_input_and_finish_on_a_wire_or_routing_control() {
         harness.click(target, Modifiers::NONE);
         harness.click(point, Modifiers::NONE);
         let c = &harness.editor.document.circuit;
-        assert_eq!(c.nodes.iter().filter(|n| n.kind == Kind::Joint).count(), 1);
+        assert_eq!(c.nodes.iter().filter(|n| n.kind == Kind::JOINT).count(), 1);
         assert_eq!(c.wires.len(), 3);
         assert_eq!(
             support::source_kind(c, Endpoint { node: 3, port: 0 }, false),
-            Kind::Input
+            Kind::INPUT
         );
         harness.editor.document.validate().unwrap();
     }
@@ -1285,7 +1285,7 @@ fn component_placement_stays_active_across_clicks_and_switches_until_escape() {
     let inputs = harness.editor.document.circuit.clone();
     assert_eq!(inputs.nodes.len(), 3);
     for (node, point) in inputs.nodes.iter().zip(points) {
-        assert_eq!(node.kind, Kind::Input);
+        assert_eq!(node.kind, Kind::INPUT);
         assert_eq!(node.position, point);
     }
     harness.key(Key::Z, Modifiers::COMMAND);
@@ -1293,7 +1293,7 @@ fn component_placement_stays_active_across_clicks_and_switches_until_escape() {
     // Undo does not leave placement mode.
     harness.click(Point::new(100.0, 520.0), Modifiers::NONE);
     assert_eq!(harness.editor.document.circuit.nodes.len(), 3);
-    assert_eq!(harness.editor.document.circuit.nodes[2].kind, Kind::Input);
+    assert_eq!(harness.editor.document.circuit.nodes[2].kind, Kind::INPUT);
     harness.key(Key::A, Modifiers::NONE);
     harness.click(Point::new(340.0, 100.0), Modifiers::NONE);
     harness.click(Point::new(340.0, 260.0), Modifiers::NONE);
@@ -1301,7 +1301,7 @@ fn component_placement_stays_active_across_clicks_and_switches_until_escape() {
     assert!(
         harness.editor.document.circuit.nodes[3..]
             .iter()
-            .all(|node| node.kind == Kind::And)
+            .all(|node| node.kind == Kind::AND)
     );
     harness.key(Key::Escape, Modifiers::NONE);
     let before = harness.editor.document.circuit.clone();
@@ -1350,8 +1350,8 @@ fn repeated_clicks_at_one_location_place_without_toggling_inputs_and_enter_repea
 fn output_wires_can_end_at_suspended_joints_and_be_extended_or_finished_later() {
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
-    c.add(Kind::Input, Point::new(100.0, 200.0));
-    c.add(Kind::Output, Point::new(600.0, 400.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
+    c.add(Kind::OUTPUT, Point::new(600.0, 400.0));
     harness.frame(vec![]);
     harness.key(Key::W, Modifiers::NONE);
     let original = harness.editor.document.circuit.clone();
@@ -1362,7 +1362,7 @@ fn output_wires_can_end_at_suspended_joints_and_be_extended_or_finished_later() 
     let joint = suspended
         .nodes
         .iter()
-        .find(|n| n.kind == Kind::Joint)
+        .find(|n| n.kind == Kind::JOINT)
         .unwrap()
         .id;
     assert_eq!(
@@ -1379,7 +1379,7 @@ fn output_wires_can_end_at_suspended_joints_and_be_extended_or_finished_later() 
             },
             true
         ),
-        Kind::Input
+        Kind::INPUT
     );
     assert_eq!(
         Document::from_toml(&harness.editor.document.to_toml().unwrap())
@@ -1403,7 +1403,7 @@ fn output_wires_can_end_at_suspended_joints_and_be_extended_or_finished_later() 
     assert_eq!(finished.joint_degree(end), 2);
     assert_eq!(
         support::source_kind(finished, Endpoint { node: 2, port: 0 }, false),
-        Kind::Input
+        Kind::INPUT
     );
     harness.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(harness.editor.document.circuit, extended);
@@ -1415,8 +1415,8 @@ fn suspended_joint_from_an_input_can_receive_a_driver_from_either_click_directio
     for source_first in [false, true] {
         let mut harness = Harness::new();
         let c = &mut harness.editor.document.circuit;
-        c.add(Kind::Input, Point::new(100.0, 200.0));
-        c.add(Kind::Output, Point::new(600.0, 400.0));
+        c.add(Kind::INPUT, Point::new(100.0, 200.0));
+        c.add(Kind::OUTPUT, Point::new(600.0, 400.0));
         harness.frame(vec![]);
         harness.key(Key::W, Modifiers::NONE);
         let input = harness
@@ -1433,7 +1433,7 @@ fn suspended_joint_from_an_input_can_receive_a_driver_from_either_click_directio
         assert_eq!(suspended.joint_degree(joint), 1);
         assert_eq!(
             support::source_kind(&suspended, Endpoint { node: 2, port: 0 }, false),
-            Kind::Joint
+            Kind::JOINT
         );
         let source = suspended.node(1).unwrap().pin(true, 0);
         let point = suspended.node(joint).unwrap().position;
@@ -1451,7 +1451,7 @@ fn suspended_joint_from_an_input_can_receive_a_driver_from_either_click_directio
         assert_eq!(connected.joint_degree(joint), 2);
         assert_eq!(
             support::source_kind(connected, Endpoint { node: 2, port: 0 }, false),
-            Kind::Input
+            Kind::INPUT
         );
         harness.key(Key::Z, Modifiers::COMMAND);
         assert_eq!(harness.editor.document.circuit, suspended);
@@ -1463,8 +1463,8 @@ fn suspended_joint_from_an_input_can_receive_a_driver_from_either_click_directio
 fn wire_mode_joint_insertion_and_extension_are_undoable_and_escape_cancels() {
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
-    c.add(Kind::Input, Point::new(100.0, 200.0));
-    c.add(Kind::Output, Point::new(600.0, 400.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
+    c.add(Kind::OUTPUT, Point::new(600.0, 400.0));
     c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
         .unwrap();
     c.wires[0].waypoints = vec![Point::new(300.0, 220.0), Point::new(300.0, 420.0)];
@@ -1479,7 +1479,7 @@ fn wire_mode_joint_insertion_and_extension_are_undoable_and_escape_cancels() {
     let degrees: Vec<_> = branched
         .nodes
         .iter()
-        .filter(|n| n.kind == Kind::Joint)
+        .filter(|n| n.kind == Kind::JOINT)
         .map(|n| branched.joint_degree(n.id))
         .collect();
     assert_eq!(degrees, [3, 1]);
@@ -1500,9 +1500,9 @@ fn wire_mode_joint_insertion_and_extension_are_undoable_and_escape_cancels() {
 fn right_click_removes_a_component_and_its_wires_and_undo_restores_them() {
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
-    c.add(Kind::Input, Point::new(100.0, 200.0));
-    c.add(Kind::And, Point::new(300.0, 200.0));
-    c.add(Kind::Output, Point::new(600.0, 200.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
+    c.add(Kind::AND, Point::new(300.0, 200.0));
+    c.add(Kind::OUTPUT, Point::new(600.0, 200.0));
     c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
         .unwrap();
     c.connect(Endpoint { node: 2, port: 0 }, Endpoint { node: 3, port: 0 })
@@ -1529,8 +1529,8 @@ fn right_click_removes_a_component_and_its_wires_and_undo_restores_them() {
 fn right_click_removes_a_joint_while_preserving_the_connection() {
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
-    c.add(Kind::Input, Point::new(100.0, 200.0));
-    c.add(Kind::Output, Point::new(600.0, 200.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
+    c.add(Kind::OUTPUT, Point::new(600.0, 200.0));
     let joint = c
         .suspend_wire(
             Endpoint { node: 1, port: 0 },
@@ -1554,7 +1554,7 @@ fn right_click_removes_a_joint_while_preserving_the_connection() {
     assert_eq!(removed.wires.len(), 1);
     assert_eq!(
         support::source_kind(removed, Endpoint { node: 2, port: 0 }, false),
-        Kind::Input
+        Kind::INPUT
     );
     harness.key(Key::Z, Modifiers::COMMAND);
     assert_eq!(harness.editor.document.circuit, original);
@@ -1564,8 +1564,8 @@ fn right_click_removes_a_joint_while_preserving_the_connection() {
 fn dragging_and_shift_selection_do_not_remove_components() {
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
-    c.add(Kind::Input, Point::new(100.0, 200.0));
-    c.add(Kind::And, Point::new(300.0, 200.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
+    c.add(Kind::AND, Point::new(300.0, 200.0));
     harness.frame(vec![]);
     harness.pointer(Point::new(340.0, 240.0), true, Modifiers::NONE);
     harness.frame(vec![Event::PointerMoved(
@@ -1590,8 +1590,8 @@ fn dragging_and_shift_selection_do_not_remove_components() {
 fn drag_mode_pans_without_editing_the_selected_nodes() {
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
-    c.add(Kind::Input, Point::new(100.0, 200.0));
-    c.add(Kind::Output, Point::new(600.0, 400.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
+    c.add(Kind::OUTPUT, Point::new(600.0, 400.0));
     let joint = c
         .suspend_wire(
             Endpoint { node: 1, port: 0 },
@@ -1646,7 +1646,7 @@ fn wire_mode_can_start_empty_connect_a_driver_and_extend_continuously_until_esca
         .editor
         .document
         .circuit
-        .add(Kind::Input, Point::new(100.0, 200.0));
+        .add(Kind::INPUT, Point::new(100.0, 200.0));
     harness.frame(vec![]);
     harness.key(Key::W, Modifiers::NONE);
     harness.click(Point::new(300.0, 300.0), Modifiers::NONE);
@@ -1677,7 +1677,7 @@ fn wire_mode_can_start_empty_connect_a_driver_and_extend_continuously_until_esca
             },
             true
         ),
-        Kind::Input
+        Kind::INPUT
     );
     harness.key(Key::Escape, Modifiers::NONE);
     harness.click(Point::new(500.0, 500.0), Modifiers::NONE);
@@ -1704,8 +1704,8 @@ fn both_diagram_types_share_pan_zoom_box_selection_and_arrow_movement() {
             fsm.add_state(Point::new(540.0, 220.0));
             fsm.add_transition(1, 2).unwrap();
         } else {
-            c.add(Kind::Input, Point::new(100.0, 200.0));
-            c.add(Kind::Output, Point::new(500.0, 200.0));
+            c.add(Kind::INPUT, Point::new(100.0, 200.0));
+            c.add(Kind::OUTPUT, Point::new(500.0, 200.0));
             c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
                 .unwrap();
         }
@@ -1901,8 +1901,8 @@ fn first_mouse_movement_locks_wire_direction_for_output_and_input_first_drawing(
         for horizontal in [false, true] {
             let mut harness = Harness::new();
             let c = &mut harness.editor.document.circuit;
-            c.add(Kind::Input, Point::new(100.0, 200.0));
-            c.add(Kind::Output, Point::new(600.0, 400.0));
+            c.add(Kind::INPUT, Point::new(100.0, 200.0));
+            c.add(Kind::OUTPUT, Point::new(600.0, 400.0));
             harness.frame(vec![]);
             harness.key(Key::W, Modifiers::NONE);
             let c = &harness.editor.document.circuit;
@@ -1982,7 +1982,7 @@ fn continuous_wire_segments_choose_their_direction_independently() {
 fn drawing_from_a_free_joint_to_a_driven_joint_preserves_the_driver_and_gesture() {
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
-    c.add(Kind::Input, Point::new(100.0, 200.0));
+    c.add(Kind::INPUT, Point::new(100.0, 200.0));
     let driven = c
         .suspend_wire(
             Endpoint { node: 1, port: 0 },
@@ -2031,7 +2031,7 @@ fn drawing_from_a_free_joint_to_a_driven_joint_preserves_the_driver_and_gesture(
             },
             true
         ),
-        Kind::Input
+        Kind::INPUT
     );
     harness.editor.document.validate().unwrap();
 }
@@ -2088,8 +2088,8 @@ fn segment_dragging_moves_perpendicularly_keeps_endpoints_and_undoes_once() {
     for horizontal in [false, true] {
         let mut harness = Harness::new();
         let c = &mut harness.editor.document.circuit;
-        c.add(Kind::Input, Point::new(100.0, 200.0));
-        c.add(Kind::Output, Point::new(600.0, 400.0));
+        c.add(Kind::INPUT, Point::new(100.0, 200.0));
+        c.add(Kind::OUTPUT, Point::new(600.0, 400.0));
         c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
             .unwrap();
         c.wires[0].waypoints = vec![Point::new(300.0, 220.0), Point::new(300.0, 420.0)];
@@ -2160,7 +2160,7 @@ fn drag_mode_pans_over_nodes_and_shift_d_places_registers() {
     assert_eq!(harness.editor.document.circuit.nodes.len(), 2);
     assert_eq!(
         harness.editor.document.circuit.nodes[1].kind,
-        Kind::Register
+        Kind::REGISTER
     );
     harness.key(Key::Escape, Modifiers::NONE);
     let pan = harness.editor.document.editor.pan;
@@ -2183,9 +2183,9 @@ fn right_click_disconnects_only_the_target_wire_on_release_and_undo_restores_it(
     for wire_mode in [false, true] {
         let mut harness = Harness::new();
         let c = &mut harness.editor.document.circuit;
-        c.add(Kind::Input, Point::new(100.0, 200.0));
-        c.add(Kind::Output, Point::new(600.0, 200.0));
-        c.add(Kind::Output, Point::new(600.0, 500.0));
+        c.add(Kind::INPUT, Point::new(100.0, 200.0));
+        c.add(Kind::OUTPUT, Point::new(600.0, 200.0));
+        c.add(Kind::OUTPUT, Point::new(600.0, 500.0));
         c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
             .unwrap();
         c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 3, port: 0 })
@@ -2213,9 +2213,9 @@ fn right_click_disconnects_only_the_target_wire_on_release_and_undo_restores_it(
 
 #[test]
 fn every_catalog_shortcut_places_the_corresponding_component_with_valid_default_ports() {
-    for kind in Kind::ALL {
+    for kind in Kind::defaults().filter(|kind| kind.group != ComponentGroup::Internal) {
         let mut harness = Harness::new();
-        let shortcut = kind.shortcut();
+        let shortcut = kind.definition().shortcut.as_str();
         let (name, modifiers) = match shortcut.strip_prefix("Shift+") {
             Some(key) => (key, Modifiers::SHIFT),
             None => (shortcut, Modifiers::NONE),
@@ -2226,8 +2226,8 @@ fn every_catalog_shortcut_places_the_corresponding_component_with_valid_default_
         let circuit = &harness.editor.document.circuit;
         assert_eq!(circuit.nodes.len(), 1, "{shortcut}");
         assert_eq!(circuit.nodes[0].kind, kind, "{shortcut}");
-        assert_eq!(circuit.nodes[0].inputs, kind.definition().inputs);
-        assert_eq!(circuit.nodes[0].outputs, kind.definition().outputs);
+        assert_eq!(circuit.nodes[0].inputs, kind.inputs);
+        assert_eq!(circuit.nodes[0].outputs, kind.outputs);
         harness.editor.document.validate().unwrap();
     }
 }
@@ -2238,10 +2238,10 @@ fn right_clicking_input_and_output_pins_disconnects_only_their_attached_wires() 
         for output in [false, true] {
             let mut harness = Harness::new();
             let c = &mut harness.editor.document.circuit;
-            c.add(Kind::Input, Point::new(100.0, 200.0));
-            c.add(Kind::And, Point::new(400.0, 200.0));
-            c.add(Kind::Output, Point::new(600.0, 500.0));
-            c.add(Kind::Input, Point::new(100.0, 500.0));
+            c.add(Kind::INPUT, Point::new(100.0, 200.0));
+            c.add(Kind::AND, Point::new(400.0, 200.0));
+            c.add(Kind::OUTPUT, Point::new(600.0, 500.0));
+            c.add(Kind::INPUT, Point::new(100.0, 500.0));
             c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
                 .unwrap();
             c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 3, port: 0 })
@@ -2381,7 +2381,7 @@ fn x_places_xor_without_deleting_selection_and_text_fields_keep_x_typing() {
     harness.key(Key::Enter, Modifiers::NONE);
     assert_eq!(
         harness.editor.document.circuit.nodes.last().unwrap().kind,
-        Kind::Xor
+        Kind::XOR
     );
     harness.key(Key::Escape, Modifiers::NONE);
     let with_xor = harness.editor.document.circuit.clone();
@@ -2399,7 +2399,7 @@ fn x_places_xor_without_deleting_selection_and_text_fields_keep_x_typing() {
     let node = harness.editor.document.circuit.nodes.last().unwrap().id;
     assert_eq!(
         harness.editor.document.circuit.node(node).unwrap().kind,
-        Kind::Xnor
+        Kind::XNOR
     );
     harness.focus(egui::Id::unique(("node_label", node)));
     harness.key(Key::A, Modifiers::COMMAND);
@@ -2442,8 +2442,8 @@ fn x_preserves_fsm_states_and_delete_is_undoable() {
 fn wire_bus_annotation_toggle_is_undoable_in_the_inspector() {
     let mut harness = Harness::new();
     let circuit = &mut harness.editor.document.circuit;
-    circuit.add(Kind::Input, Point::new(100.0, 200.0));
-    circuit.add(Kind::Output, Point::new(600.0, 200.0));
+    circuit.add(Kind::INPUT, Point::new(100.0, 200.0));
+    circuit.add(Kind::OUTPUT, Point::new(600.0, 200.0));
     circuit
         .connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
         .unwrap();
@@ -2628,8 +2628,8 @@ fn cutting_text_does_not_delete_selected_components() {
 fn placing_a_pin_on_a_wire_connects_and_undo_removes_the_whole_placement() {
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
-    c.add(Kind::Input, Point::new(0.0, 0.0));
-    c.add(Kind::Output, Point::new(400.0, 0.0));
+    c.add(Kind::INPUT, Point::new(0.0, 0.0));
+    c.add(Kind::OUTPUT, Point::new(400.0, 0.0));
     c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
         .unwrap();
     let before = c.clone();
@@ -2646,9 +2646,9 @@ fn placing_a_pin_on_a_wire_connects_and_undo_removes_the_whole_placement() {
 fn dragging_a_pin_onto_a_joint_connects_only_after_actual_movement_in_one_undo_step() {
     let mut harness = Harness::new();
     let c = &mut harness.editor.document.circuit;
-    let input = c.add(Kind::Input, Point::new(0.0, 400.0));
-    let joint = c.add(Kind::Joint, Point::new(400.0, 220.0));
-    let output = c.add(Kind::Output, Point::new(200.0, 200.0));
+    let input = c.add(Kind::INPUT, Point::new(0.0, 400.0));
+    let joint = c.add(Kind::JOINT, Point::new(400.0, 220.0));
+    let output = c.add(Kind::OUTPUT, Point::new(200.0, 200.0));
     c.connect(
         Endpoint {
             node: input,
@@ -2706,14 +2706,14 @@ fn pasted_pins_attach_to_existing_joints_in_the_same_paste_undo_step() {
         .editor
         .document
         .circuit
-        .add(Kind::Output, Point::new(200.0, 200.0));
+        .add(Kind::OUTPUT, Point::new(200.0, 200.0));
     source.frame(vec![]);
     source.key(Key::A, Modifiers::COMMAND);
     source.key(Key::C, Modifiers::COMMAND);
     let mut target = Harness::new();
     let c = &mut target.editor.document.circuit;
-    c.add(Kind::Input, Point::new(0.0, 400.0));
-    c.add(Kind::Joint, Point::new(400.0, 220.0));
+    c.add(Kind::INPUT, Point::new(0.0, 400.0));
+    c.add(Kind::JOINT, Point::new(400.0, 220.0));
     c.connect(Endpoint { node: 1, port: 0 }, Endpoint { node: 2, port: 0 })
         .unwrap();
     let before = c.clone();
@@ -2741,9 +2741,9 @@ fn pasted_pins_attach_to_existing_joints_in_the_same_paste_undo_step() {
 fn bus_label_drags_across_a_joint_as_one_undo_without_moving_wires() {
     let mut harness = Harness::new();
     let mut circuit = Circuit::empty();
-    let a = circuit.add(Kind::Input, Point::new(40.0, 160.0));
-    let joint = circuit.add(Kind::Joint, Point::new(360.0, 180.0));
-    let b = circuit.add(Kind::Output, Point::new(600.0, 160.0));
+    let a = circuit.add(Kind::INPUT, Point::new(40.0, 160.0));
+    let joint = circuit.add(Kind::JOINT, Point::new(360.0, 180.0));
+    let b = circuit.add(Kind::OUTPUT, Point::new(600.0, 160.0));
     circuit
         .connect(
             Endpoint { node: a, port: 0 },
@@ -2833,13 +2833,13 @@ fn export_dialog_previews_logic_and_fsm_in_native_and_browser_modes() {
 fn bus_slash_drags_around_an_elbow_without_jumping_to_a_crossing_wire() {
     let mut harness = Harness::new();
     let mut circuit = Circuit::empty();
-    let a = circuit.add(Kind::Input, Point::new(40.0, 100.0));
-    let b = circuit.add(Kind::Output, Point::new(400.0, 300.0));
+    let a = circuit.add(Kind::INPUT, Point::new(40.0, 100.0));
+    let b = circuit.add(Kind::OUTPUT, Point::new(400.0, 300.0));
     circuit
         .connect(Endpoint { node: a, port: 0 }, Endpoint { node: b, port: 0 })
         .unwrap();
-    let c = circuit.add(Kind::Input, Point::new(200.0, 200.0));
-    let d = circuit.add(Kind::Output, Point::new(600.0, 200.0));
+    let c = circuit.add(Kind::INPUT, Point::new(200.0, 200.0));
+    let d = circuit.add(Kind::OUTPUT, Point::new(600.0, 200.0));
     circuit
         .connect(Endpoint { node: c, port: 0 }, Endpoint { node: d, port: 0 })
         .unwrap();
@@ -2866,4 +2866,153 @@ fn bus_slash_drags_around_an_elbow_without_jumping_to_a_crossing_wire() {
     assert_eq!(moved.wires[1], circuit.wires[1]);
     assert_eq!(moved.wires[0].waypoints, circuit.wires[0].waypoints);
     assert_eq!(moved.nodes, circuit.nodes);
+}
+
+fn alu_pack(caption: &str) -> ComponentPack {
+    let alu = format!(
+        "component_version = 1\nid = \"alu\"\nname = \"ALU\"\ngroup = \"modules\"\nsymbol = \"block\"\ninputs = 2\noutputs = 1\ncaption = \"{caption}\"\n"
+    );
+    ComponentPack::from_files("cpu", [("alu.toml", alu.as_str())]).unwrap()
+}
+
+#[test]
+fn pasted_pack_components_reuse_the_documents_definition_of_their_id() {
+    let mut source = Harness::new();
+    let newer = alu_pack("ALU v2").kinds[0];
+    source
+        .editor
+        .document
+        .circuit
+        .add(newer, Point::new(100.0, 100.0));
+    source.frame(vec![]);
+    source.key(Key::A, Modifiers::COMMAND);
+    source.key(Key::C, Modifiers::COMMAND);
+    assert!(source.clipboard.contains("ALU v2"), "{}", source.clipboard);
+
+    let mut target = Harness::new();
+    let older = alu_pack("ALU").kinds[0];
+    target
+        .editor
+        .document
+        .circuit
+        .add(older, Point::new(100.0, 100.0));
+    target.frame(vec![Event::PointerMoved(
+        target.screen(Point::new(400.0, 300.0)),
+    )]);
+    target.frame(vec![Event::Paste(source.clipboard.clone())]);
+    let circuit = &target.editor.document.circuit;
+    assert_eq!(circuit.nodes.len(), 2);
+    assert!(circuit.nodes.iter().all(|node| node.kind == older));
+    target.editor.document.validate().unwrap();
+
+    // Into a document without the component, the clipboard's definition is used.
+    let mut empty = Harness::new();
+    empty.frame(vec![Event::PointerMoved(
+        empty.screen(Point::new(400.0, 300.0)),
+    )]);
+    empty.frame(vec![Event::Paste(source.clipboard.clone())]);
+    assert_eq!(empty.editor.document.circuit.nodes[0].kind, newer);
+}
+
+#[test]
+fn collapsed_component_packs_keep_their_shortcuts_in_load_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let components = directory.path().join("components");
+    for (pack, name) in [("cpu", "CPU parts"), ("extra", "Extra parts")] {
+        let folder = components.join(pack);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join("alu.toml"),
+            format!(
+                "component_version = 1\nid = \"alu\"\nname = \"{name} ALU\"\nshortcut = \"J\"\ngroup = \"modules\"\nsymbol = \"block\"\ninputs = 2\noutputs = 1\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            folder.join("component.lock.toml"),
+            format!("lock_version = 1\nname = \"{name}\"\ncomponents = [\"alu.toml\"]\n"),
+        )
+        .unwrap();
+    }
+    let mut harness = Harness::new();
+    harness.editor = Editor::with_storage_paths(
+        Document::new(Circuit::empty()),
+        None,
+        None,
+        Some(directory.path().join("config.toml")),
+    );
+    harness.frame(vec![]);
+    let visible = |harness: &Harness, text: &str| {
+        harness
+            .text_positions
+            .iter()
+            .any(|(label, _)| label.contains(text))
+    };
+    let toggle = |harness: &mut Harness, header: &str| {
+        let position = harness
+            .text_positions
+            .iter()
+            .find(|(label, _)| label == header)
+            .unwrap_or_else(|| panic!("missing pack header {header}"))
+            .1;
+        for pressed in [true, false] {
+            harness.time += 0.2;
+            harness.frame(vec![
+                Event::PointerMoved(position),
+                Event::PointerButton {
+                    pos: position,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]);
+        }
+        harness.frame(vec![]);
+        harness.frame(vec![]);
+    };
+    assert!(visible(&harness, "NAND"));
+    // Collapse the default pack: its buttons disappear but its shortcuts work.
+    toggle(&mut harness, "Default (built-in)");
+    assert!(!visible(&harness, "NAND"));
+    assert!(visible(&harness, "CPU parts ALU"));
+    assert!(
+        visible(&harness, "(J off)"),
+        "the later pack's shortcut is disabled"
+    );
+    harness.frame(vec![Event::PointerMoved(
+        harness.screen(Point::new(100.0, 100.0)),
+    )]);
+    harness.key(Key::A, Modifiers::NONE);
+    harness.click(Point::new(100.0, 100.0), Modifiers::NONE);
+    assert_eq!(
+        harness.editor.document.circuit.nodes.last().unwrap().kind,
+        Kind::AND
+    );
+    harness.key(Key::Escape, Modifiers::NONE);
+
+    // Collapse the CPU pack too: J still places its ALU.
+    toggle(&mut harness, "CPU parts");
+    assert!(!visible(&harness, "CPU parts ALU"));
+    harness.frame(vec![Event::PointerMoved(
+        harness.screen(Point::new(300.0, 300.0)),
+    )]);
+    harness.key(Key::J, Modifiers::NONE);
+    harness.click(Point::new(300.0, 300.0), Modifiers::NONE);
+    let placed = harness.editor.document.circuit.nodes.last().unwrap().kind;
+    assert_eq!(placed.id, "cpu/alu");
+
+    // Moving the extra pack first hands it the shortcut.
+    harness
+        .editor
+        .set_component_pack_order(vec!["extra".into(), "cpu".into()])
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(components.join("load-order.toml")).unwrap(),
+        "order = [\"extra\", \"cpu\"]\n"
+    );
+    harness.key(Key::Escape, Modifiers::NONE);
+    harness.key(Key::J, Modifiers::NONE);
+    harness.click(Point::new(500.0, 300.0), Modifiers::NONE);
+    let placed = harness.editor.document.circuit.nodes.last().unwrap().kind;
+    assert_eq!(placed.id, "extra/alu");
 }

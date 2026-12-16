@@ -1,0 +1,10 @@
+component_version = 1
+id = "half_adder"
+name = "Half adder"
+shortcut = "H"
+group = "modules"
+symbol = "block"
+inputs = 2
+outputs = 2
+caption = "HA"
+output_names = ["Sum", "C_{out}"]

@@ -59,7 +59,7 @@ impl Editor {
 
     fn pin_at(&self, p: Pos2) -> Option<Pin> {
         for n in self.circuit().nodes.iter().rev() {
-            if n.kind == Kind::Joint {
+            if n.kind == Kind::JOINT {
                 continue;
             }
             for output in [false, true] {
@@ -81,7 +81,7 @@ impl Editor {
             .iter()
             .rev()
             .find(|n| {
-                if n.kind == Kind::Joint {
+                if n.kind == Kind::JOINT {
                     return self.screen(n.position).distance(p) < 10.0;
                 }
                 let size = n.size();
@@ -124,7 +124,7 @@ impl Editor {
             && self
                 .circuit()
                 .node(pin.endpoint.node)
-                .is_some_and(|node| node.kind.gate())
+                .is_some_and(|node| node.kind.gate().is_some())
         {
             self.change(|circuit| {
                 let node = circuit.node_mut(pin.endpoint.node).unwrap();
@@ -140,7 +140,7 @@ impl Editor {
             if self
                 .circuit()
                 .node(first.endpoint.node)
-                .is_some_and(|n| n.kind == Kind::Joint)
+                .is_some_and(|n| n.kind == Kind::JOINT)
                 && !self
                     .circuit()
                     .wires
@@ -241,7 +241,7 @@ impl Editor {
             .nodes
             .iter()
             .find(|n| {
-                n.kind == Kind::Joint
+                n.kind == Kind::JOINT
                     && n.position == point
                     && (self.circuit().wires[wire].from.node == n.id
                         || self.circuit().wires[wire].to.node == n.id)
@@ -294,7 +294,7 @@ impl Editor {
         let pending_free_joint = self.pending_pin.is_some_and(|pin| {
             self.circuit()
                 .node(pin.endpoint.node)
-                .is_some_and(|n| n.kind == Kind::Joint)
+                .is_some_and(|n| n.kind == Kind::JOINT)
                 && !self
                     .circuit()
                     .wires
@@ -386,7 +386,7 @@ impl Editor {
             self.click_pin(pin, true, false);
         } else if let Some(id) = self.node_at(position) {
             let node = self.circuit().node(id).unwrap();
-            if node.kind == Kind::Joint {
+            if node.kind == Kind::JOINT {
                 self.click_joint(id);
             } else {
                 let output = self.pending_pin.map_or(node.outputs > 0, |pin| !pin.output);
@@ -415,7 +415,7 @@ impl Editor {
                 point
             };
             let mut circuit = self.circuit().clone();
-            let id = circuit.add(Kind::Joint, point);
+            let id = circuit.add(Kind::JOINT, point);
             circuit.node_mut(id).unwrap().label.clear();
             match Document::new(circuit.clone()).validate() {
                 Ok(()) => {
@@ -448,7 +448,7 @@ impl Editor {
             && self
                 .circuit()
                 .node(pin.endpoint.node)
-                .is_some_and(|n| n.kind.gate())
+                .is_some_and(|n| n.kind.gate().is_some())
         {
             self.click_pin(pin, true, true);
             return;
@@ -461,7 +461,7 @@ impl Editor {
         if node.is_none_or(|id| {
             self.circuit()
                 .node(id)
-                .is_some_and(|node| node.kind == Kind::Joint)
+                .is_some_and(|node| node.kind == Kind::JOINT)
         }) && self.begin_bus_drag(position)
         {
             return;
@@ -574,7 +574,7 @@ impl Editor {
                 && self.node_at(position).is_none_or(|id| {
                     self.circuit()
                         .node(id)
-                        .is_some_and(|node| node.kind == Kind::Joint)
+                        .is_some_and(|node| node.kind == Kind::JOINT)
                 })
             {
                 ctx.set_cursor_icon(egui::CursorIcon::Grab);

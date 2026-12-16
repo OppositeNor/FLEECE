@@ -85,7 +85,7 @@ impl Circuit {
         let joints: BTreeSet<_> = self
             .nodes
             .iter()
-            .filter(|node| node.kind == Kind::Joint)
+            .filter(|node| node.kind == Kind::JOINT)
             .map(|node| node.id)
             .collect();
         for (index, edge) in self.wires.iter().enumerate() {

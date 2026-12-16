@@ -1,0 +1,8 @@
+component_version = 1
+id = "buffer"
+name = "Buffer"
+shortcut = "B"
+group = "gates"
+symbol = "buffer"
+inputs = 1
+outputs = 1

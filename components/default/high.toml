@@ -1,0 +1,9 @@
+component_version = 1
+id = "high"
+name = "Constant 1"
+shortcut = "1"
+group = "sources"
+symbol = "terminal"
+inputs = 0
+outputs = 1
+caption = "1"

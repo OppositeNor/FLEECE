@@ -1,0 +1,9 @@
+component_version = 1
+id = "or"
+name = "OR"
+shortcut = "R"
+group = "gates"
+symbol = "or"
+inputs = 2
+outputs = 1
+ports = { rule = "inputs", min = 2, max = 6 }

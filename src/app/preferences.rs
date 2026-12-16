@@ -100,7 +100,9 @@ impl Editor {
     /// Native hosts persist history. Ordinary library editors stay isolated.
     pub fn with_native_preferences(document: Document, path: Option<PathBuf>) -> Self {
         let mut editor = Self::with_state_paths(document, path, state_path());
-        editor.initialize_theme_store(configuration::config_path());
+        let config_path = configuration::config_path();
+        editor.initialize_component_store(config_path.as_deref());
+        editor.initialize_theme_store(config_path);
         editor
     }
 
@@ -127,6 +129,7 @@ impl Editor {
         config_path: Option<PathBuf>,
     ) -> Self {
         let mut editor = Self::with_state_paths(document, path, state_path);
+        editor.initialize_component_store(config_path.as_deref());
         editor.initialize_theme_store(config_path);
         editor
     }

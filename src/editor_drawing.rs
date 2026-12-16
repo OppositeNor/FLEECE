@@ -42,7 +42,7 @@ pub fn build_editor_scene(circuit: &Circuit, palette: &CanvasPalette) -> Scene {
 }
 
 fn draw_node(scene: &mut Scene, circuit: &Circuit, node: &Node, palette: &CanvasPalette) {
-    if node.kind == Kind::Joint {
+    if node.kind == Kind::JOINT {
         // Every joint stays visible and easy to find while editing.
         scene.path(
             PathData::circle(node.position, 3.4),
@@ -134,7 +134,7 @@ fn draw_node(scene: &mut Scene, circuit: &Circuit, node: &Node, palette: &Canvas
         TextStyle::Ui,
     );
     let center = p(node.position.x + size.x / 2.0, node.position.y + h / 2.0);
-    let caption = node.kind.caption();
+    let caption = node.kind.caption.as_deref();
     if let Some(caption) = caption {
         scene.styled_text(
             center,

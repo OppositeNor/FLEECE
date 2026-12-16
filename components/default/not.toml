@@ -1,0 +1,9 @@
+component_version = 1
+id = "not"
+name = "NOT"
+shortcut = "N"
+group = "gates"
+symbol = "buffer"
+inverted = true
+inputs = 1
+outputs = 1

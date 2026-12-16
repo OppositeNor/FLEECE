@@ -3,11 +3,11 @@ use fleece::{editor_drawing, export, model::*, theme::Theme};
 #[test]
 fn resizing_mux_preserves_selector_identity_and_removes_deleted_pins() {
     let mut document = Document::new(Circuit::empty());
-    let id = document.circuit.add(Kind::Mux, Point::new(400.0, 100.0));
+    let id = document.circuit.add(Kind::MUX, Point::new(400.0, 100.0));
     document.circuit.resize_mux(id, 2).unwrap();
     let c = &mut document.circuit;
     for port in 0..6 {
-        let id = c.add(Kind::Input, Point::new(0.0, port as f32 * 100.0));
+        let id = c.add(Kind::INPUT, Point::new(0.0, port as f32 * 100.0));
         c.connect(Endpoint { node: id, port: 0 }, Endpoint { node: 1, port })
             .unwrap();
     }
@@ -45,7 +45,7 @@ fn resizing_mux_preserves_selector_identity_and_removes_deleted_pins() {
 fn mux_ports_render_and_export_with_grid_alignment_for_each_selector_width() {
     for bits in 1..=3 {
         let mut c = Circuit::empty();
-        let id = c.add(Kind::Mux, Point::new(200.0, 100.0));
+        let id = c.add(Kind::MUX, Point::new(200.0, 100.0));
         c.resize_mux(id, bits).unwrap();
         let node = c.node(id).unwrap();
         for port in 0..node.inputs {

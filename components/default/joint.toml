@@ -1,0 +1,7 @@
+component_version = 1
+id = "joint"
+name = "Joint"
+group = "internal"
+symbol = "joint"
+inputs = 1
+outputs = 1
