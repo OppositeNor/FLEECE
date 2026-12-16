@@ -392,6 +392,7 @@ impl Editor {
                 {
                     dialog.directory_text = p.display().to_string();
                     dialog.directory = p;
+                    dialog.location_error.clear();
                     dialog.overwrite = false;
                 }
                 let edit = ui.add(
@@ -400,15 +401,12 @@ impl Editor {
                 if ui.button("Go").clicked()
                     || (edit.lost_focus() && ctx.input(|i| i.key_pressed(Key::Enter)))
                 {
-                    let p = PathBuf::from(&dialog.directory_text);
-                    if p.is_dir() {
-                        dialog.directory = p;
-                        dialog.error.clear();
-                    } else {
-                        dialog.error = "Folder does not exist.".into();
-                    }
+                    go_to_location(&mut dialog);
                 }
             });
+            if !dialog.location_error.is_empty() {
+                ui.colored_label(self.theme.ui.error.egui(), &dialog.location_error);
+            }
             egui::ScrollArea::vertical()
                 .id_salt("file_list")
                 .max_height(200.0)
@@ -451,6 +449,7 @@ impl Editor {
                                 if is_directory {
                                     dialog.directory = path.clone();
                                     dialog.directory_text = path.display().to_string();
+                                    dialog.location_error.clear();
                                 } else {
                                     dialog.name = name.into_owned();
                                     if response.double_clicked() && dialog.mode == FileMode::Open {
@@ -605,6 +604,48 @@ impl Editor {
     }
 }
 
+/// Navigate to the folder typed in the path field.
+///
+/// A leading `~` names the home folder. A path to an existing file, or to a
+/// new file with an extension in an existing folder, opens that folder and
+/// takes the file name, except when choosing a pack folder.
+fn go_to_location(dialog: &mut FileDialog) {
+    let text = dialog.directory_text.trim();
+    let path = match text.strip_prefix('~') {
+        Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            match super::preferences::absolute_env(if cfg!(windows) {
+                "USERPROFILE"
+            } else {
+                "HOME"
+            }) {
+                Some(home) => home.join(rest.trim_start_matches(['/', '\\'])),
+                None => PathBuf::from(text),
+            }
+        }
+        _ => PathBuf::from(text),
+    };
+    let names_file = path.is_file() || (!path.is_dir() && path.extension().is_some());
+    let file = (dialog.mode != FileMode::Pack && names_file)
+        .then(|| Some((path.parent()?.to_path_buf(), path.file_name()?.to_owned())))
+        .flatten()
+        .filter(|(parent, _)| parent.is_dir());
+    let directory = match file {
+        Some((parent, name)) => {
+            dialog.name = name.to_string_lossy().into_owned();
+            dialog.overwrite = false;
+            parent
+        }
+        None if path.is_dir() => path,
+        None => {
+            dialog.location_error = format!("Folder does not exist: {}", path.display());
+            return;
+        }
+    };
+    dialog.directory_text = directory.display().to_string();
+    dialog.directory = directory;
+    dialog.location_error.clear();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -632,5 +673,83 @@ mod tests {
         assert!(has_toml_extension(Path::new("diagram.toml")));
         assert!(!has_toml_extension(Path::new("diagram.png")));
         assert!(!has_toml_extension(Path::new("diagram")));
+    }
+
+    fn dialog(mode: FileMode, directory: &std::path::Path, typed: &str) -> FileDialog {
+        let mut dialog = FileDialog::new(mode, Some(&directory.join("circuit.png")));
+        dialog.directory_text = typed.into();
+        go_to_location(&mut dialog);
+        dialog
+    }
+
+    #[test]
+    fn typed_locations_open_folders_and_take_file_names() {
+        let root = tempfile::tempdir().unwrap();
+        let sub = root.path().join("hw6");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(sub.join("problem_1.png"), b"png").unwrap();
+
+        let typed = dialog(
+            FileMode::Export,
+            root.path(),
+            &format!("  {}  ", sub.display()),
+        );
+        assert_eq!(
+            (typed.directory.as_path(), typed.name.as_str()),
+            (sub.as_path(), "circuit.png")
+        );
+        assert!(typed.location_error.is_empty());
+
+        for file in ["problem_1.png", "new.svg"] {
+            let typed = dialog(
+                FileMode::Export,
+                root.path(),
+                &sub.join(file).display().to_string(),
+            );
+            assert_eq!(
+                (typed.directory.as_path(), typed.name.as_str()),
+                (sub.as_path(), file)
+            );
+            assert_eq!(typed.directory_text, sub.display().to_string());
+        }
+
+        // A misspelled folder is an error, not a file name; nothing changes.
+        let missing = sub.with_file_name("hw7");
+        let typed = dialog(
+            FileMode::Export,
+            root.path(),
+            &missing.display().to_string(),
+        );
+        assert_eq!(
+            (typed.directory.as_path(), typed.name.as_str()),
+            (root.path(), "circuit.png")
+        );
+        assert!(
+            typed.location_error.contains("hw7"),
+            "{}",
+            typed.location_error
+        );
+
+        // Pack import chooses folders only.
+        let typed = dialog(
+            FileMode::Pack,
+            root.path(),
+            &sub.join("problem_1.png").display().to_string(),
+        );
+        assert_eq!(typed.directory, root.path());
+        assert!(!typed.location_error.is_empty());
+    }
+
+    #[test]
+    fn a_leading_tilde_names_the_home_folder() {
+        let Some(home) = super::super::preferences::absolute_env(if cfg!(windows) {
+            "USERPROFILE"
+        } else {
+            "HOME"
+        }) else {
+            return;
+        };
+        let typed = dialog(FileMode::Open, &std::env::temp_dir(), "~");
+        assert_eq!(typed.directory, home);
     }
 }
