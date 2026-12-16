@@ -107,9 +107,10 @@ impl Editor {
 
     /// Make tab `index` active. Pending edits and drags in the current tab are
     /// finished and unfinished gestures are cancelled; selection and undo history
-    /// stay with each tab. Out-of-range indices are ignored.
+    /// stay with each tab. Out-of-range indices, and requests while a dialog is
+    /// open, are ignored.
     pub fn switch_tab(&mut self, index: usize) {
-        if index == self.active_tab || index >= self.tabs.len() {
+        if index == self.active_tab || index >= self.tabs.len() || self.modal_open() {
             return;
         }
         let state = self.take_tab_state();

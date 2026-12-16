@@ -463,7 +463,23 @@ impl Editor {
         self.selected_wire = None;
         self.selected_bends.clear();
     }
+    /// Whether a modal dialog is open. Shortcuts and canvas input pause, and
+    /// the active tab must not change underneath it: the file dialog, the save
+    /// prompt, the pin and component dialogs act on the document they opened for.
+    fn modal_open(&self) -> bool {
+        self.file_dialog.is_some()
+            || self.confirm_unsaved
+            || self.palette
+            || self.connect_dialog
+            || self.help
+            || self.new_dialog
+            || self.component_draft.is_some()
+    }
+    /// Show `doc` in the active tab. The tab gets a new identifier, so a late
+    /// download acknowledgement for its previous contents is ignored.
     fn replace(&mut self, doc: Document, path: Option<PathBuf>) {
+        self.tabs[self.active_tab].id = self.next_tab_id;
+        self.next_tab_id += 1;
         self.file_stamp = if self.external_files.is_none() {
             path.as_ref().and_then(file_stamp)
         } else {
@@ -511,7 +527,14 @@ impl Editor {
     }
     /// Run `action`, asking first when it would discard the active tab's
     /// unsaved changes. Opening documents uses new tabs and never asks.
+    /// Requests made while a dialog is open, such as a file dropped on the
+    /// window during the save prompt, are refused so the dialog keeps acting
+    /// on its own document.
     fn request(&mut self, action: Pending) {
+        if self.modal_open() || self.pending.is_some() {
+            self.status = "Finish or cancel the open dialog first.".into();
+            return;
+        }
         self.finish_edit();
         self.finish_drag();
         let discards = match action {
@@ -587,7 +610,20 @@ impl Editor {
     }
     /// Request application shutdown. Each tab with unsaved changes is shown with
     /// the save prompt in turn; [`Self::should_quit`] is set once none remain.
+    ///
+    /// A save prompt that is already showing stays as it is. Other dialogs,
+    /// such as Save as or Export, are dismissed first so that no dialog writes
+    /// a different tab's document.
     pub fn request_close(&mut self) {
+        if self.confirm_unsaved {
+            return;
+        }
+        self.file_dialog = None;
+        self.palette = false;
+        self.connect_dialog = false;
+        self.help = false;
+        self.new_dialog = false;
+        self.component_draft = None;
         self.quit_next();
     }
     /// Open a document in a new tab, or switch to the tab already showing it.

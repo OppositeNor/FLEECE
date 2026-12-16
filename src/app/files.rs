@@ -229,7 +229,10 @@ impl Editor {
         }
         if let Some(snapshot) = pending.snapshot {
             let path = PathBuf::from(&pending.name);
+            // The tab was closed or now shows another document: the download
+            // still happened, but nothing open is marked saved.
             if !self.mark_tab_saved(pending.tab, snapshot, path.clone()) {
+                self.status = format!("Downloaded {}", pending.name);
                 return;
             }
             self.preferences.last_save_path = Some(path);
@@ -601,6 +604,53 @@ mod tests {
         assert_eq!(editor.tabs().len(), 1);
         assert_eq!(editor.circuit(), &replacement.circuit);
         assert!(!editor.has_unsaved_changes());
+    }
+
+    #[test]
+    fn acknowledgements_for_replaced_tab_contents_mark_nothing_saved() {
+        // Save the only tab, then discard and close it before the browser
+        // acknowledges: the fresh circuit must not adopt the old file.
+        let mut editor = editor();
+        editor.document.circuit.title = "Old work".into();
+        editor.queue_download("old.toml", true).unwrap();
+        let (id, _) = download(&mut editor);
+        let tab = editor.active_tab_id();
+        editor.remove_tab(tab);
+        editor.finish_download(id, Ok(()));
+        assert!(editor.path.is_none());
+        assert!(!editor.dirty());
+        assert_eq!(editor.circuit(), &Circuit::empty());
+
+        // Importing into a blank tab with a download in flight replaces it too.
+        let mut editor = editor_with_blank_download();
+        let imported = Document::new(Circuit::new_fsm());
+        editor
+            .import_document("machine.toml", &imported.to_toml().unwrap())
+            .unwrap();
+        assert_eq!(editor.tabs().len(), 1, "the blank tab is reused");
+        let id = editor
+            .external_files
+            .as_ref()
+            .unwrap()
+            .pending
+            .as_ref()
+            .unwrap()
+            .id;
+        editor.finish_download(id, Ok(()));
+        assert_eq!(
+            editor.path.as_deref(),
+            Some(std::path::Path::new("machine.toml"))
+        );
+        assert!(!editor.dirty());
+        assert_eq!(editor.circuit(), &imported.circuit);
+    }
+
+    fn editor_with_blank_download() -> Editor {
+        let mut editor = editor();
+        editor.queue_download("blank.toml", true).unwrap();
+        // Keep the request pending, as a host would before acknowledging.
+        editor.take_file_requests();
+        editor
     }
 
     #[test]

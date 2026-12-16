@@ -415,8 +415,12 @@ describes the active tab and `has_unsaved_changes()` all tabs; hosts use the
 latter before closing. Opening never asks: documents open in a new tab, reuse an
 untouched unnamed tab, or switch to the tab already showing the file. Closing a
 tab (`Pending::CloseTab`) asks only when that tab is unsaved, after making it
-active; quitting visits each unsaved tab. Host downloads remember their tab, so
-a late acknowledgement marks the tab that was sent. Programmatic clients use `Circuit::new_fsm()`; `examples/fsm.toml`
+active; quitting visits each unsaved tab, after dismissing other dialogs. The
+active tab never changes while a modal dialog is open (`Editor::modal_open`):
+document requests made then, such as a dropped file, are refused, because the
+file dialog, save prompt and pin/component dialogs act on the active document.
+Host downloads remember their tab ID, and `replace` gives the tab a new ID, so
+a late acknowledgement never marks a closed tab or newer contents saved. Programmatic clients use `Circuit::new_fsm()`; `examples/fsm.toml`
 is a complete editable example.
 Document validation, library edits and PNG/SVG output support FSMs.
 FSM condition/output strings are diagram annotations, not executable expressions.

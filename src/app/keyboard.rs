@@ -157,14 +157,7 @@ fn next_in_cycle(cycle: &[Kind], current: Option<Kind>) -> Option<Kind> {
 
 impl Editor {
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.file_dialog.is_some()
-            || self.confirm_unsaved
-            || self.palette
-            || self.connect_dialog
-            || self.help
-            || self.new_dialog
-            || self.component_draft.is_some()
-        {
+        if self.modal_open() {
             return;
         }
         if let Some(action) = bound_action(ctx, GLOBAL_BINDINGS) {

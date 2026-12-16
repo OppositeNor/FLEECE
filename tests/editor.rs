@@ -3222,3 +3222,60 @@ fn quitting_visits_each_unsaved_tab_and_opening_an_open_file_switches_to_it() {
         Circuit::half_adder()
     );
 }
+
+#[test]
+fn opening_files_waits_while_the_save_prompt_is_shown() {
+    let directory = tempfile::tempdir().unwrap();
+    let edited = directory.path().join("edited.toml");
+    let dropped = directory.path().join("dropped.toml");
+    Document::new(Circuit::half_adder()).save(&edited).unwrap();
+    Document::new(Circuit::empty()).save(&dropped).unwrap();
+    let mut harness = Harness::new();
+    harness.editor.open_path(edited.clone());
+    harness.editor.document.circuit.title = "Edited".into();
+    harness.key(Key::W, Modifiers::COMMAND);
+    harness.frame(vec![]);
+    // A file dropped on the window while the prompt is up does not open, so
+    // the prompt's Save still saves the tab it asked about.
+    harness.editor.open_path(dropped);
+    harness.frame(vec![]);
+    assert_eq!(harness.editor.tabs().len(), 1);
+    assert_eq!(harness.editor.path.as_deref(), Some(edited.as_path()));
+    click_text(&mut harness, "Save", egui::PointerButton::Primary);
+    assert_eq!(Document::load(&edited).unwrap().circuit.title, "Edited");
+    let tabs = harness.editor.tabs();
+    assert_eq!(tabs.len(), 1);
+    assert!(tabs[0].path.is_none(), "the saved tab closed");
+}
+
+#[test]
+fn quitting_dismisses_file_dialogs_before_showing_another_tab() {
+    let mut harness = Harness::new();
+    harness.editor.document.circuit.title = "Tab A".into();
+    harness.editor.new_logic_circuit();
+    harness.editor.document.circuit.title = "Tab B".into();
+    harness.frame(vec![]);
+    harness.key(Key::S, Modifiers::COMMAND | Modifiers::SHIFT);
+    harness.frame(vec![]);
+    let visible = |harness: &Harness, text: &str| {
+        harness
+            .text_positions
+            .iter()
+            .any(|(label, _)| label == text)
+    };
+    assert!(visible(&harness, "Save circuit"));
+    // Switching tabs is refused while the dialog is open.
+    harness.editor.switch_tab(0);
+    assert_eq!(harness.editor.active_tab(), 1);
+
+    harness.editor.request_close();
+    harness.frame(vec![]);
+    harness.frame(vec![]);
+    assert!(!visible(&harness, "Save circuit"), "Save as is dismissed");
+    assert_eq!(harness.editor.active_tab(), 0);
+    assert!(visible(&harness, "Tab A has unsaved changes."));
+    // A second close request leaves the prompt as it is.
+    harness.editor.request_close();
+    assert_eq!(harness.editor.active_tab(), 0);
+    assert!(!harness.editor.should_quit);
+}
