@@ -29,6 +29,7 @@ Keep `Cargo.lock` committed and use `--locked` for reproducible builds.
 | `.github/workflows/release.yml` | Tag-triggered release archives for desktop targets and the browser bundle |
 | `src/model.rs` | Circuit/document types, connectivity, validation, serialization and atomic writes |
 | `src/model/components.rs` | Component kinds and catalog metadata: groups, labels, shortcuts, ports and capabilities |
+| `src/model/layout.rs` | Body size and pin placement per `BodyLayout`, with editor metrics; export metrics live in `drawing.rs` |
 | `src/model/attachment.rs` | Transactional pin attachment to coincident wires/joints after placement/movement |
 | `src/model/routing.rs` | Orthogonal routes, route controls, joint splicing and wire bus metadata edits |
 | `src/model/bus.rs` | Bus marker positions, route projections and transfer across joints |
@@ -36,6 +37,7 @@ Keep `Cargo.lock` committed and use `--locked` for reproducible builds.
 | `src/history.rs` | Bounded circuit-snapshot undo/redo |
 | `src/launch.rs` | Minimal argument parser: optional document path, `-o`/`--output`, help and `--` |
 | `src/drawing.rs`, `src/drawing/fsm.rs` | Scene primitives, static document geometry and logic/FSM export scenes |
+| `src/drawing/gate.rs` | Gate body, XOR back curve and bubble geometry shared by editor and export scenes |
 | `src/editor_drawing.rs` | Interactive symbols, editor geometry and theme-aware canvas scenes |
 | `src/notation.rs` | Math label parsing, font metrics, scripts, primes and overbars |
 | `src/export.rs` | Export options, crop bounds and atomic PNG/SVG output |
@@ -162,6 +164,19 @@ edits with users who have unsaved changes. Never replace their work silently.
 
 Component names, shortcuts, groups, default ports and configurable-input
 capabilities belong in `Kind::definition` in `model/components.rs`.
+Gate kinds also declare a `Gate { shape, inverted }` there. Renderers match on
+`GateShape` through the shared `drawing/gate.rs` symbol, and output inversion
+switches to the kind with the same shape (`Kind::with_output_inversion`); do
+not add per-kind gate lists in renderers or model edits. Each kind's `ports`
+rule (`Ports::Fixed`, `Inputs`, `Selector`, `Register`, `Module`) drives document
+validation (`Kind::validate_ports`), inspector width controls and the
+`Circuit::resize_mux`/`resize_register` range checks. Each kind's `layout`
+(`BodyLayout::Joint`, `Terminal`, `Gate`, `Block`, `Register`) selects the shared
+size/pin rules in `model/layout.rs`; the editor and export apply them with their
+own `LayoutMetrics`. Blocks widen to fit their pin names in both geometries.
+Captions (`HA`, `MUX`, `1`, …), fixed default pin names (adder Sum/C_{out}/C_{in})
+and `renamable_pins` (custom modules) are catalog data too; `Node::port_name`
+derives selector and register names from the `Ports` rule.
 `Kind::ALL` supplies the component library. Pins use zero-based port indices.
 AND, OR, NAND, NOR and XNOR support 2–6 inputs; the placement panel offers 2/3.
 XOR always has two inputs. Custom modules are diagram blocks with 2–6 inputs and

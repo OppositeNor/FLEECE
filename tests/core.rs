@@ -185,3 +185,59 @@ fn unsafe_image_sizes_and_empty_circuits_are_rejected() {
         .is_err()
     );
 }
+
+#[test]
+fn document_validation_applies_each_kind_port_rule() {
+    let validates = |kind: Kind, inputs: usize, outputs: usize| {
+        let mut circuit = Circuit::empty();
+        let id = circuit.add(kind, Point::default());
+        circuit.node_mut(id).unwrap().resize_ports(inputs, outputs);
+        Document::new(circuit).validate().is_ok()
+    };
+    for kind in Kind::ALL {
+        let definition = kind.definition();
+        assert!(
+            validates(kind, definition.inputs, definition.outputs),
+            "{kind:?} defaults"
+        );
+        match kind.ports() {
+            Ports::Fixed => {
+                assert!(!validates(kind, definition.inputs + 1, definition.outputs));
+                assert!(!validates(kind, definition.inputs, definition.outputs + 1));
+            }
+            Ports::Inputs(range) => {
+                assert!(validates(kind, range.min, definition.outputs));
+                assert!(validates(kind, range.max, definition.outputs));
+                assert!(!validates(kind, range.min - 1, definition.outputs));
+                assert!(!validates(kind, range.max + 1, definition.outputs));
+                assert!(!validates(kind, range.min, definition.outputs + 1));
+            }
+            Ports::Selector { bits } => {
+                for width in bits.range() {
+                    assert!(validates(kind, (1 << width) + width, definition.outputs));
+                }
+                assert!(!validates(kind, 4, definition.outputs));
+                assert!(!validates(kind, 3, definition.outputs + 1));
+            }
+            Ports::Register { bits } => {
+                for width in bits.range() {
+                    assert!(validates(kind, width + 2, width));
+                }
+                assert!(!validates(kind, bits.max + 3, bits.max + 1));
+                assert!(!validates(kind, 4, 1));
+            }
+            Ports::Module { inputs, outputs } => {
+                assert!(validates(kind, inputs.max, outputs.max));
+                assert!(!validates(kind, inputs.max + 1, outputs.min));
+                assert!(!validates(kind, inputs.min, outputs.max + 1));
+            }
+        }
+    }
+    // XOR has a fixed two-input rule even though other gates are configurable.
+    assert_eq!(Kind::Xor.ports(), Ports::Fixed);
+    assert!(!validates(Kind::Xor, 3, 1));
+    let mut circuit = Circuit::empty();
+    let and = circuit.add(Kind::And, Point::default());
+    assert!(circuit.resize_mux(and, 2).is_err());
+    assert!(circuit.resize_register(and, 2).is_err());
+}

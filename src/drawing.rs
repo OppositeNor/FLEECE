@@ -8,9 +8,14 @@
 //! Static scenes contain only diagram geometry and annotations.
 
 mod fsm;
+mod gate;
 pub use fsm::{STATE_RADIUS, TransitionGeometry, build_fsm_scene, transition_geometry};
+pub(crate) use gate::{AndFront, BUBBLE_RADIUS, GateSymbol};
 
-use crate::model::{Circuit, Endpoint, Kind, Node, Point};
+use crate::model::{
+    BodyLayout, Circuit, Endpoint, GateShape, Kind, Node, Point,
+    layout::{self, LayoutMetrics},
+};
 use ab_glyph::{Font, FontRef, ScaleFont};
 use std::sync::OnceLock;
 
@@ -495,50 +500,38 @@ pub fn endpoint_color(circuit: &Circuit, endpoint: Endpoint) -> Color {
     )
 }
 
+/// Static export proportions, independent of the editor's interactive sizes.
+const EXPORT_LAYOUT: LayoutMetrics = LayoutMetrics {
+    lead: 16.0,
+    terminal: Point { x: 96.0, y: 40.0 },
+    gate: |node| match node.kind.gate_symbol().map(|gate| gate.shape) {
+        Some(GateShape::Buffer) => Point::new(64.0, 64.0),
+        _ => Point::new(84.0, 72.0_f32.max((node.inputs + 1) as f32 * 20.0)),
+    },
+    block_width: |node| {
+        // 10-unit pin insets on both sides plus room for the center glyph.
+        fitted_module_width(node, 180.0, 60.0, |name| {
+            crate::notation::layout(name, EXPORT_PIN_FONT).width
+        })
+    },
+    block_row: 24.0,
+    block_min_height: 80.0,
+    register_width: 144.0,
+    register_base_height: 112.0,
+    register_row: 28.0,
+    register_first_data: 36.0,
+    register_controls: (52.0, 24.0),
+    pin_snap: None,
+};
+
 /// Export proportions are independent of the editor's interactive block sizes.
 pub fn diagram_size(node: &Node) -> Point {
-    match node.kind {
-        Kind::Joint => Point::default(),
-        Kind::Register => Point::new(144.0, 112.0 + node.outputs as f32 * 28.0),
-        kind if kind.module() => Point::new(
-            if kind == Kind::Module {
-                // 10-unit pin insets on both sides plus room for the center glyph.
-                fitted_module_width(node, 180.0, 60.0, |name| {
-                    crate::notation::layout(name, EXPORT_PIN_FONT).width
-                })
-            } else {
-                180.0
-            },
-            80.0_f32.max((node.inputs.max(node.outputs) + 1) as f32 * 24.0),
-        ),
-        Kind::Input | Kind::Output | Kind::High | Kind::Low => Point::new(96.0, 40.0),
-        Kind::Not | Kind::Buffer => Point::new(64.0, 64.0),
-        _ => Point::new(84.0, 72.0_f32.max((node.inputs + 1) as f32 * 20.0)),
-    }
+    layout::size(node, &EXPORT_LAYOUT)
 }
 
 /// Locate a zero-based document/export pin independently of interactive node size.
 pub fn diagram_pin(node: &Node, output: bool, port: usize) -> Point {
-    if node.kind == Kind::Joint {
-        return node.position;
-    }
-    let size = diagram_size(node);
-    let count = if output { node.outputs } else { node.inputs };
-    let y = if node.kind == Kind::Register {
-        if !output && port == node.outputs {
-            size.y - 52.0
-        } else if !output && port == node.outputs + 1 {
-            size.y - 24.0
-        } else {
-            36.0 + port as f32 * 28.0
-        }
-    } else {
-        size.y * (port + 1) as f32 / (count + 1) as f32
-    };
-    Point::new(
-        node.position.x + if output { size.x + 16.0 } else { -16.0 },
-        node.position.y + y,
-    )
+    layout::pin(node, output, port, &EXPORT_LAYOUT)
 }
 
 /// Build document-style symbols and wire paths, dispatching FSM documents to
@@ -708,34 +701,13 @@ pub fn junction_points(paths: &[Vec<Point>]) -> Vec<Point> {
         .collect()
 }
 
+/// Non-gate export body outline; gates are drawn by [`GateSymbol`].
 fn body_path(node: &Node) -> PathData {
     let size = diagram_size(node);
     let h = size.y;
-    let inverted = matches!(node.kind, Kind::Not | Kind::Nand | Kind::Nor | Kind::Xnor);
-    let w = size.x - if inverted { 12.0 } else { 0.0 };
+    let w = size.x;
     let p = Point::new;
     match node.kind {
-        Kind::And | Kind::Nand => PathData(vec![
-            Cmd::Move(p(0.0, 0.0)),
-            Cmd::Line(p(w - h / 2.0, 0.0)),
-            Cmd::Cubic(p(w - h * 0.224, 0.0), p(w, h * 0.224), p(w, h / 2.0)),
-            Cmd::Cubic(p(w, h * 0.776), p(w - h * 0.224, h), p(w - h / 2.0, h)),
-            Cmd::Line(p(0.0, h)),
-            Cmd::Close,
-        ]),
-        Kind::Or | Kind::Nor | Kind::Xor | Kind::Xnor => PathData(vec![
-            Cmd::Move(p(0.0, 0.0)),
-            Cmd::Cubic(p(w * 0.45, 0.0), p(w * 0.8, h * 0.08), p(w, h / 2.0)),
-            Cmd::Cubic(p(w * 0.8, h * 0.92), p(w * 0.45, h), p(0.0, h)),
-            Cmd::Quad(p(28.0, h / 2.0), p(0.0, 0.0)),
-            Cmd::Close,
-        ]),
-        Kind::Not | Kind::Buffer => PathData(vec![
-            Cmd::Move(p(0.0, 0.0)),
-            Cmd::Line(p(w, h / 2.0)),
-            Cmd::Line(p(0.0, h)),
-            Cmd::Close,
-        ]),
         Kind::Mux => PathData(vec![
             Cmd::Move(p(0.0, 0.0)),
             Cmd::Line(p(w, 18.0)),
@@ -803,27 +775,14 @@ fn draw_node(
         );
         return;
     }
-    scene.path(
-        body_path(node).translated(node.position),
-        Some(WHITE),
-        Some((INK, 2.2)),
-    );
-    if matches!(node.kind, Kind::Xor | Kind::Xnor) {
-        scene.path(
-            PathData(vec![
-                Cmd::Move(p(-7.0, 0.0)),
-                Cmd::Quad(p(21.0, size.y / 2.0), p(-7.0, size.y)),
-            ]),
-            None,
-            Some((INK, 2.2)),
-        );
-    }
-    if matches!(node.kind, Kind::Not | Kind::Nand | Kind::Nor | Kind::Xnor) {
-        scene.path(
-            PathData::circle(p(size.x - 6.0, size.y / 2.0), 6.0),
+    let gate = GateSymbol::new(node.kind, size, AndFront::HalfHeight);
+    match gate {
+        Some(gate) => gate.draw(scene, node.position, WHITE, (INK, 2.2)),
+        None => scene.path(
+            body_path(node).translated(node.position),
             Some(WHITE),
             Some((INK, 2.2)),
-        );
+        ),
     }
     for output in [false, true] {
         for port in 0..if output { node.outputs } else { node.inputs } {
@@ -833,9 +792,8 @@ fn draw_node(
             };
             let pin = diagram_pin(node, output, port);
             let mut edge = Point::new(node.position.x + if output { size.x } else { 0.0 }, pin.y);
-            if !output && matches!(node.kind, Kind::Or | Kind::Nor | Kind::Xor | Kind::Xnor) {
-                let t = (pin.y - node.position.y) / size.y;
-                edge.x += 56.0 * t * (1.0 - t);
+            if let (false, Some(gate)) = (output, gate) {
+                edge.x += gate.input_edge(pin.y - node.position.y);
             }
             let color = if output {
                 endpoint_color(circuit, endpoint)
@@ -845,19 +803,20 @@ fn draw_node(
                     .map(|source| endpoint_color(circuit, *source))
                     .unwrap_or(INK)
             };
-            if !output && node.bubble(false, port) {
-                if matches!(node.kind, Kind::Xor | Kind::Xnor) {
-                    edge.x -= 7.0;
-                }
+            if let (false, Some(gate)) = (output, gate)
+                && node.bubble(false, port)
+            {
+                edge.x -= gate.input_bubble_clearance();
                 scene.path(
-                    PathData::circle(Point::new(edge.x - 6.0, edge.y), 6.0),
+                    PathData::circle(Point::new(edge.x - BUBBLE_RADIUS, edge.y), BUBBLE_RADIUS),
                     Some(WHITE),
                     Some((INK, 2.2)),
                 );
-                edge.x -= 12.0;
+                edge.x -= 2.0 * BUBBLE_RADIUS;
             }
             scene.path(PathData::polyline(&[edge, pin]), None, Some((color, 2.1)));
-            let clock_pin = node.kind == Kind::Register && !output && port == node.outputs;
+            let clock_pin =
+                node.kind.layout() == BodyLayout::Register && !output && port == node.outputs;
             if clock_pin {
                 // The edge triangle is the conventional positive-edge clock marker.
                 scene.path(
@@ -872,7 +831,7 @@ fn draw_node(
             }
             if node.kind.module() {
                 let name = node.port_name(output, port);
-                let font_size = if node.kind == Kind::Register {
+                let font_size = if node.kind.layout() == BodyLayout::Register {
                     20.0
                 } else {
                     EXPORT_PIN_FONT
@@ -905,26 +864,12 @@ fn draw_node(
     } else {
         scene.text(p(size.x / 2.0, -20.0), &node.label, 20.0, INK);
     }
-    match node.kind {
-        Kind::High | Kind::Low => scene.text(
-            center,
-            if node.kind == Kind::High { "1" } else { "0" },
-            23.0,
-            INK,
-        ),
-        Kind::Register => {}
-        kind if kind.module() => scene.styled_text(
-            center,
-            match kind {
-                Kind::Mux => "MUX",
-                Kind::HalfAdder => "HA",
-                Kind::FullAdder => "FA",
-                _ => "f",
-            },
-            15.0,
-            INK,
-            TextStyle::Serif,
-        ),
+    // Register symbols are identified by their D/Q/CLK pins, so exports omit "DFF".
+    match (node.kind.caption(), node.kind.layout()) {
+        (Some(caption), BodyLayout::Terminal) => scene.text(center, caption, 23.0, INK),
+        (Some(caption), BodyLayout::Block) => {
+            scene.styled_text(center, caption, 15.0, INK, TextStyle::Serif)
+        }
         _ => {}
     }
 }

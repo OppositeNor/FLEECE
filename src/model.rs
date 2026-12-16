@@ -12,8 +12,11 @@
 mod attachment;
 mod bus;
 mod components;
+pub(crate) mod layout;
 mod routing;
-pub use components::{ComponentDefinition, ComponentGroup, Kind};
+pub use components::{
+    BodyLayout, ComponentDefinition, ComponentGroup, Gate, GateShape, Kind, PortRange, Ports,
+};
 mod fsm;
 pub use fsm::{Fsm, State, Transition};
 
@@ -167,55 +170,12 @@ impl Node {
     /// Interactive body size in world units. Export proportions are intentionally
     /// defined separately by [`crate::drawing::diagram_size`].
     pub fn size(&self) -> Point {
-        if self.kind == Kind::Joint {
-            return Point::default();
-        }
-        if self.kind == Kind::Register {
-            Point::new(180.0, 120.0 + self.outputs as f32 * GRID)
-        } else if self.kind.module() {
-            Point::new(
-                if self.kind == Kind::Module {
-                    // Widen custom modules so long pin names never overlap.
-                    crate::drawing::editor_module_width(self)
-                } else {
-                    180.0
-                },
-                80.0_f32.max((self.inputs.max(self.outputs) + 1) as f32 * GRID),
-            )
-        } else if matches!(
-            self.kind,
-            Kind::Input | Kind::Output | Kind::High | Kind::Low
-        ) {
-            Point::new(80.0, 40.0)
-        } else {
-            // An even number of grid rows also keeps the single output centered.
-            let rows = (self.inputs + 1).max(4).next_multiple_of(2);
-            Point::new(100.0, rows as f32 * GRID)
-        }
+        layout::size(self, &layout::EDITOR)
     }
     /// Locate a zero-based interactive pin in world coordinates. Pins align to
     /// the grid when the node position does; joint pins coincide with the node.
     pub fn pin(&self, output: bool, port: usize) -> Point {
-        if self.kind == Kind::Joint {
-            return self.position;
-        }
-        let size = self.size();
-        let count = if output { self.outputs } else { self.inputs };
-        let y = if self.kind == Kind::Register {
-            if !output && port == self.outputs {
-                size.y - 60.0
-            } else if !output && port == self.outputs + 1 {
-                size.y - GRID
-            } else {
-                40.0 + port as f32 * GRID
-            }
-        } else {
-            (size.y / GRID * (port + 1) as f32 / (count + 1) as f32).round() * GRID
-        };
-        Point::new(
-            self.position.x + if output { size.x + GRID } else { -GRID },
-            self.position.y + y,
-        )
+        layout::pin(self, output, port, &layout::EDITOR)
     }
     /// Return the symbol annotation for a pin, including D/Q, CLK/RST, mux selectors
     /// and custom-module names set with [`Node::set_port_name`].
@@ -228,33 +188,44 @@ impl Node {
         if let Some(name) = names.get(port).filter(|name| !name.trim().is_empty()) {
             return name.clone();
         }
-        match (self.kind, output, port) {
-            (Kind::Register, false, port) if port == self.outputs => "CLK".into(),
-            (Kind::Register, false, port) if port == self.outputs + 1 => "RST".into(),
-            (Kind::Register, output, port) => {
-                let name = if output { "Q" } else { "D" };
-                if self.outputs == 1 {
-                    name.into()
+        let definition = self.kind.definition();
+        match definition.ports {
+            Ports::Register { .. } => {
+                return if !output && port == self.outputs {
+                    "CLK".into()
+                } else if !output && port == self.outputs + 1 {
+                    "RST".into()
                 } else {
-                    format!("{name}_{port}")
-                }
+                    let name = if output { "Q" } else { "D" };
+                    if self.outputs == 1 {
+                        name.into()
+                    } else {
+                        format!("{name}_{port}")
+                    }
+                };
             }
-            (Kind::Mux, false, port) => {
+            Ports::Selector { .. } if !output => {
                 let bits = self.mux_select_bits();
                 let data = 1 << bits;
-                if port < data {
+                return if port < data {
                     format!("D_{port}")
                 } else if bits == 1 {
                     "S".into()
                 } else {
                     format!("S_{}", port - data)
-                }
+                };
             }
-            (Kind::HalfAdder | Kind::FullAdder, true, 0) => "Sum".into(),
-            (Kind::HalfAdder | Kind::FullAdder, true, 1) => "C_{out}".into(),
-            (Kind::FullAdder, false, 2) => "C_{in}".into(),
-            (_, false, n) => char::from(b'A' + n as u8).to_string(),
-            (_, true, n) => format!("Y_{n}"),
+            _ => {}
+        }
+        let defaults = if output {
+            definition.output_names
+        } else {
+            definition.input_names
+        };
+        match defaults.get(port) {
+            Some(name) => (*name).into(),
+            None if output => format!("Y_{port}"),
+            None => char::from(b'A' + port as u8).to_string(),
         }
     }
     /// Mux input count encodes 2^bits data pins followed by bits selector pins.
@@ -306,7 +277,7 @@ impl Node {
     /// ```
     pub fn set_port_name(&mut self, output: bool, port: usize, name: &str) -> Result<(), String> {
         let count = if output { self.outputs } else { self.inputs };
-        if self.kind != Kind::Module || port >= count {
+        if !self.kind.renamable_pins() || port >= count {
             return Err("Pin names require an available custom-module pin.".into());
         }
         if !valid_pin_name(name) {
@@ -355,7 +326,7 @@ impl Node {
     /// output inversion is represented by the gate kind.
     pub fn bubble(&self, output: bool, port: usize) -> bool {
         if output {
-            port == 0 && matches!(self.kind, Kind::Not | Kind::Nand | Kind::Nor | Kind::Xnor)
+            port == 0 && self.kind.inverted_output()
         } else {
             self.input_bubbles.get(port).copied().unwrap_or(false)
         }
@@ -373,37 +344,11 @@ impl Node {
             return Err("Bubbles require an available logic-gate pin.".into());
         }
         if output {
-            self.kind = match self.kind {
-                Kind::And | Kind::Nand => {
-                    if value {
-                        Kind::Nand
-                    } else {
-                        Kind::And
-                    }
-                }
-                Kind::Or | Kind::Nor => {
-                    if value {
-                        Kind::Nor
-                    } else {
-                        Kind::Or
-                    }
-                }
-                Kind::Xor | Kind::Xnor => {
-                    if value {
-                        Kind::Xnor
-                    } else {
-                        Kind::Xor
-                    }
-                }
-                Kind::Buffer | Kind::Not => {
-                    if value {
-                        Kind::Not
-                    } else {
-                        Kind::Buffer
-                    }
-                }
-                _ => unreachable!(),
-            };
+            // Every gate shape has a plain and an inverted catalog kind.
+            self.kind = self
+                .kind
+                .with_output_inversion(value)
+                .expect("gate shapes have plain and inverted kinds");
         } else {
             self.input_bubbles.resize(self.inputs, false);
             self.input_bubbles[port] = value;
@@ -503,13 +448,18 @@ impl Circuit {
     /// Returns an error when the node is missing/not a mux or selector width is
     /// outside 1–3. Invalid requests are rejected before changing wiring.
     pub fn resize_mux(&mut self, id: u64, select_bits: usize) -> Result<(), String> {
-        if !(1..=3).contains(&select_bits) {
-            return Err("Multiplexers require 1–3 selection bits.".into());
-        }
         let node = self
             .node_mut(id)
-            .filter(|n| n.kind == Kind::Mux)
             .ok_or("Selection width changes require a multiplexer.")?;
+        let Ports::Selector { bits } = node.kind.ports() else {
+            return Err("Selection width changes require a multiplexer.".into());
+        };
+        if !bits.contains(select_bits) {
+            return Err(format!(
+                "Multiplexers require {}–{} selection bits.",
+                bits.min, bits.max
+            ));
+        }
         let old_bits = node.mux_select_bits();
         let old_data = 1 << old_bits;
         let new_data = 1 << select_bits;
@@ -539,10 +489,15 @@ impl Circuit {
     pub fn resize_register(&mut self, id: u64, bits: usize) -> Result<(), String> {
         let node = self
             .node_mut(id)
-            .filter(|node| node.kind == Kind::Register)
             .ok_or("Width changes require a D-flip-flop.")?;
-        if !(1..=8).contains(&bits) {
-            return Err("D-flip-flop width must be 1–8 bits.".into());
+        let Ports::Register { bits: range } = node.kind.ports() else {
+            return Err("Width changes require a D-flip-flop.".into());
+        };
+        if !range.contains(bits) {
+            return Err(format!(
+                "D-flip-flop width must be {}–{} bits.",
+                range.min, range.max
+            ));
         }
         let old_clock = node.outputs;
         let old_reset = node.outputs + 1;
@@ -1094,11 +1049,11 @@ impl Document {
             {
                 return fail("Invalid block position or label (maximum 80 printable characters).");
             }
-            let reference = Node::new(1, n.kind, Point::default());
             if n.input_bubbles.len() > n.inputs || (!n.input_bubbles.is_empty() && !n.kind.gate()) {
                 return fail("Input bubbles require available logic-gate input pins.");
             }
-            if (n.kind != Kind::Module && (!n.input_names.is_empty() || !n.output_names.is_empty()))
+            if (!n.kind.renamable_pins()
+                && (!n.input_names.is_empty() || !n.output_names.is_empty()))
                 || n.input_names.len() > n.inputs
                 || n.output_names.len() > n.outputs
             {
@@ -1117,39 +1072,7 @@ impl Document {
             if n.colors.len() > n.outputs {
                 return fail("A block has colors for unavailable output pins.");
             }
-            if n.kind == Kind::Register
-                && (!(1..=8).contains(&n.outputs) || n.inputs != n.outputs + 2)
-            {
-                return fail(
-                    "D-flip-flops require 1–8 bits, one D input per bit, followed by CLK and RST inputs.",
-                );
-            }
-            if n.kind == Kind::Register {
-                // Register port counts are determined by its bit width above.
-            } else if n.kind == Kind::Mux {
-                if ![3, 6, 11].contains(&n.inputs) {
-                    return fail(
-                        "Multiplexers require 1–3 selection bits (3, 6 or 11 total input pins).",
-                    );
-                }
-            } else if n.kind == Kind::Xor {
-                if n.inputs != 2 {
-                    return fail("XOR gates require exactly two inputs.");
-                }
-            } else if n.kind.variable_inputs() {
-                if !(2..=6).contains(&n.inputs) {
-                    return fail("Gates and custom modules need 2–6 inputs.");
-                }
-            } else if n.inputs != reference.inputs {
-                return fail("Invalid input count for this block type.");
-            }
-            if n.kind == Kind::Module {
-                if !(1..=4).contains(&n.outputs) {
-                    return fail("Custom modules require 1–4 outputs.");
-                }
-            } else if n.kind != Kind::Register && n.outputs != reference.outputs {
-                return fail("Invalid output count for this block type.");
-            }
+            n.kind.validate_ports(n.inputs, n.outputs)?;
         }
         let mut destinations = BTreeSet::new();
         for w in &self.circuit.wires {

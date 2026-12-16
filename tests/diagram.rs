@@ -136,3 +136,47 @@ fn register_clock_label_matches_other_pin_fonts_and_clears_the_clock_triangle() 
         );
     }
 }
+
+/// A body size and its pin locator, for checking editor and export geometry alike.
+type Geometry<'a> = (Point, &'a dyn Fn(bool, usize) -> Point);
+
+#[test]
+fn every_body_layout_places_distinct_pins_beside_its_body_in_both_geometries() {
+    for kind in Kind::ALL {
+        let mut node = Node::new(1, kind, Point::new(100.0, 200.0));
+        match kind.ports() {
+            Ports::Register { bits } => node.resize_register(bits.max),
+            Ports::Selector { bits } => node.resize_mux(bits.max),
+            ports => node.resize_ports(
+                ports.input_range().map_or(node.inputs, |range| range.max),
+                ports.output_range().map_or(node.outputs, |range| range.max),
+            ),
+        }
+        let geometries: [Geometry; 2] = [
+            (node.size(), &|output, port| node.pin(output, port)),
+            (diagram_size(&node), &|output, port| {
+                diagram_pin(&node, output, port)
+            }),
+        ];
+        for (size, pin) in geometries {
+            assert_eq!(size.x > 0.0, kind.layout() != BodyLayout::Joint, "{kind:?}");
+            let mut seen = Vec::new();
+            for output in [false, true] {
+                for port in 0..if output { node.outputs } else { node.inputs } {
+                    let point = pin(output, port);
+                    if output {
+                        assert!(point.x > node.position.x + size.x, "{kind:?} output {port}");
+                    } else {
+                        assert!(point.x < node.position.x, "{kind:?} input {port}");
+                    }
+                    assert!(
+                        (node.position.y..=node.position.y + size.y).contains(&point.y),
+                        "{kind:?} pin {port} outside body height"
+                    );
+                    assert!(!seen.contains(&point), "{kind:?} reuses a pin position");
+                    seen.push(point);
+                }
+            }
+        }
+    }
+}
