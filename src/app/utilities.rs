@@ -65,13 +65,7 @@ impl Editor {
         painter.rect_filled(response.rect, 0.0, bg);
         let ctx = ui.ctx().clone();
         let mouse = ctx.input(|i| i.pointer.hover_pos());
-        let modal = self.file_dialog.is_some()
-            || self.palette
-            || self.confirm_unsaved
-            || self.connect_dialog
-            || self.help
-            || self.new_dialog
-            || self.component_draft.is_some();
+        let modal = self.modal_open();
         if let Some(p) = mouse {
             if response.rect.contains(p) && !modal && self.pointer_last != Some(p) {
                 self.cursor = self.world(p);

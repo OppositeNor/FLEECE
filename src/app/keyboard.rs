@@ -13,6 +13,8 @@ enum Action {
     New,
     Export,
     Search,
+    CloseTab,
+    NextTab,
     Undo,
     Redo,
     Duplicate,
@@ -80,6 +82,8 @@ const GLOBAL_BINDINGS: &[Binding] = &[
     Binding::command(Key::N, Action::New),
     Binding::command(Key::E, Action::Export),
     Binding::command(Key::K, Action::Search),
+    Binding::command(Key::W, Action::CloseTab),
+    Binding::command(Key::Tab, Action::NextTab),
 ];
 const CANVAS_BINDINGS: &[Binding] = &[
     Binding::command(Key::Z, Action::Undo),
@@ -153,14 +157,7 @@ fn next_in_cycle(cycle: &[Kind], current: Option<Kind>) -> Option<Kind> {
 
 impl Editor {
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.file_dialog.is_some()
-            || self.confirm_unsaved
-            || self.palette
-            || self.connect_dialog
-            || self.help
-            || self.new_dialog
-            || self.component_draft.is_some()
-        {
+        if self.modal_open() {
             return;
         }
         if let Some(action) = bound_action(ctx, GLOBAL_BINDINGS) {
@@ -194,10 +191,12 @@ impl Editor {
                 if self.external_files.is_some() {
                     self.file_dialog = Some(FileDialog::new(FileMode::Open, self.path.as_ref()));
                 } else if let Some(path) = self.path.clone() {
-                    self.request(Pending::Open(path));
+                    self.request(Pending::Reload(path));
                 }
             }
             Action::Help => self.help = true,
+            Action::CloseTab => self.close_tab(self.active_tab),
+            Action::NextTab => self.cycle_tab(shift),
             Action::Save => {
                 if shift {
                     self.file_dialog = Some(self.save_dialog());

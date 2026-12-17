@@ -27,6 +27,8 @@ mod mode;
 mod packs;
 mod painting;
 pub mod preferences;
+mod tabs;
+pub use tabs::TabInfo;
 mod utilities;
 
 use interaction::{Drag, segment_distance};
@@ -100,7 +102,13 @@ enum Pending {
         document: Box<Document>,
         name: String,
     },
-    Quit,
+    /// Reload the active tab's document from `path`, discarding its changes.
+    Reload(PathBuf),
+    /// Close the tab with `id`; with `quit`, continue to the next unsaved tab.
+    CloseTab {
+        id: u64,
+        quit: bool,
+    },
 }
 #[derive(Clone, Copy, PartialEq)]
 enum FileMode {
@@ -220,6 +228,10 @@ pub struct Editor {
     pack_failures: Vec<packs::PackFailure>,
     packs_window: bool,
     component_draft: Option<component_editor::ComponentDraft>,
+    /// Open documents; the active one's state is in the fields above.
+    tabs: Vec<tabs::Tab>,
+    active_tab: usize,
+    next_tab_id: u64,
 }
 impl Editor {
     /// Create an editor without accessing native application preferences.
@@ -282,6 +294,9 @@ impl Editor {
             pack_failures: Vec::new(),
             packs_window: false,
             component_draft: None,
+            tabs: vec![tabs::Tab::active(1)],
+            active_tab: 0,
+            next_tab_id: 2,
         };
         editor.sync_theme();
         editor
@@ -301,8 +316,9 @@ impl Editor {
         self.replace(document, Some(path));
         Ok(())
     }
-    /// Whether diagram content differs from the last saved snapshot.
+    /// Whether the active tab's diagram differs from its last saved snapshot.
     /// Viewport, selection and theme changes alone do not make the circuit dirty.
+    /// See [`Self::has_unsaved_changes`] for all tabs.
     pub fn dirty(&self) -> bool {
         self.document.circuit != self.saved
     }
@@ -447,7 +463,23 @@ impl Editor {
         self.selected_wire = None;
         self.selected_bends.clear();
     }
+    /// Whether a modal dialog is open. Shortcuts and canvas input pause, and
+    /// the active tab must not change underneath it: the file dialog, the save
+    /// prompt, the pin and component dialogs act on the document they opened for.
+    fn modal_open(&self) -> bool {
+        self.file_dialog.is_some()
+            || self.confirm_unsaved
+            || self.palette
+            || self.connect_dialog
+            || self.help
+            || self.new_dialog
+            || self.component_draft.is_some()
+    }
+    /// Show `doc` in the active tab. The tab gets a new identifier, so a late
+    /// download acknowledgement for its previous contents is ignored.
     fn replace(&mut self, doc: Document, path: Option<PathBuf>) {
+        self.tabs[self.active_tab].id = self.next_tab_id;
+        self.next_tab_id += 1;
         self.file_stamp = if self.external_files.is_none() {
             path.as_ref().and_then(file_stamp)
         } else {
@@ -485,18 +517,33 @@ impl Editor {
             );
         }
     }
-    /// Request a new logic document, confirming before discarding unsaved work.
+    /// Open a new logic document in a new tab.
     pub fn new_logic_circuit(&mut self) {
         self.request(Pending::New(false));
     }
-    /// Request a new FSM document, confirming before discarding unsaved work.
+    /// Open a new FSM document in a new tab.
     pub fn new_fsm(&mut self) {
         self.request(Pending::New(true));
     }
+    /// Run `action`, asking first when it would discard the active tab's
+    /// unsaved changes. Opening documents uses new tabs and never asks.
+    /// Requests made while a dialog is open, such as a file dropped on the
+    /// window during the save prompt, are refused so the dialog keeps acting
+    /// on its own document.
     fn request(&mut self, action: Pending) {
+        if self.modal_open() || self.pending.is_some() {
+            self.status = "Finish or cancel the open dialog first.".into();
+            return;
+        }
         self.finish_edit();
         self.finish_drag();
-        if self.dirty() {
+        let discards = match action {
+            Pending::Reload(_) => self.dirty(),
+            // Unsaved tabs are made active before closing, so the prompt shows them.
+            Pending::CloseTab { id, .. } => self.tab_dirty(id),
+            _ => false,
+        };
+        if discards {
             self.pending = Some(action);
             self.confirm_unsaved = true;
         } else {
@@ -506,13 +553,14 @@ impl Editor {
     fn perform(&mut self, action: Pending) {
         match action {
             Pending::New(fsm) => {
-                self.replace(
+                self.open_tab(
                     Document::new(if fsm {
                         Circuit::new_fsm()
                     } else {
                         Circuit::empty()
                     }),
                     None,
+                    false,
                 );
                 self.status = if fsm {
                     "New FSM · S: state · W: wire transitions · Esc: select"
@@ -522,31 +570,64 @@ impl Editor {
                 .into();
             }
             Pending::Demo => {
-                self.replace(Document::new(Circuit::half_adder()), None);
+                self.open_tab(Document::new(Circuit::half_adder()), None, true);
                 self.fit_requested = true;
                 self.status = "Half-adder example · edit components, joints and wires".into();
             }
-            Pending::Open(path) => match Document::load_with(&path, &self.catalog) {
-                Ok(doc) => {
-                    self.replace(doc, Some(path));
-                    self.status = "Document loaded".into();
+            Pending::Open(path) => {
+                if let Some(index) = self.tab_with_path(&path) {
+                    self.switch_tab(index);
+                    self.status = format!("{} is already open", path.display());
+                    return;
                 }
-                Err(e) => self.status = format!("Open failed: {e}"),
-            },
+                match Document::load_with(&path, &self.catalog) {
+                    Ok(doc) => {
+                        self.open_tab(doc, Some(path), true);
+                        self.status = "Document loaded".into();
+                    }
+                    Err(e) => self.status = format!("Open failed: {e}"),
+                }
+            }
             Pending::Import { document, name } => {
-                self.replace(*document, Some(PathBuf::from(name)));
+                self.open_tab(*document, Some(PathBuf::from(name)), true);
                 self.fit_requested = true;
                 self.status = "Document imported".into();
             }
-            Pending::Quit => self.should_quit = true,
+            Pending::Reload(path) => match Document::load_with(&path, &self.catalog) {
+                Ok(doc) => {
+                    self.replace(doc, Some(path));
+                    self.status = "Document reloaded".into();
+                }
+                Err(e) => self.status = format!("Reload failed: {e}"),
+            },
+            Pending::CloseTab { id, quit } => {
+                self.remove_tab(id);
+                if quit {
+                    self.quit_next();
+                }
+            }
         }
     }
-    /// Request application shutdown through the unsaved-work confirmation flow.
+    /// Request application shutdown. Each tab with unsaved changes is shown with
+    /// the save prompt in turn; [`Self::should_quit`] is set once none remain.
+    ///
+    /// A save prompt that is already showing stays as it is. Other dialogs,
+    /// such as Save as or Export, are dismissed first so that no dialog writes
+    /// a different tab's document.
     pub fn request_close(&mut self) {
-        self.request(Pending::Quit);
+        if self.confirm_unsaved {
+            return;
+        }
+        self.file_dialog = None;
+        self.palette = false;
+        self.connect_dialog = false;
+        self.help = false;
+        self.new_dialog = false;
+        self.component_draft = None;
+        self.quit_next();
     }
-    /// Request loading a document through the unsaved-work confirmation flow.
-    /// Load errors are reported in the editor status without replacing the document.
+    /// Open a document in a new tab, or switch to the tab already showing it.
+    /// Load errors are reported in the editor status without changing tabs.
     pub fn open_path(&mut self, path: PathBuf) {
         self.request(Pending::Open(path));
     }
@@ -743,6 +824,10 @@ impl Editor {
                         self.file_dialog = Some(self.save_dialog());
                         ui.close();
                     }
+                    if ui.button("Close tab         Ctrl+W").clicked() {
+                        self.close_tab(self.active_tab);
+                        ui.close();
+                    }
                     ui.separator();
                     if ui.button("Half-adder example").clicked() {
                         self.request(Pending::Demo);
@@ -851,6 +936,7 @@ impl Editor {
             });
             ui.add_space(5.0);
         });
+        egui::Panel::top("tabs").show(ui, |ui| self.tab_bar(ui));
         egui::Panel::bottom("status").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.add(egui::Label::new(RichText::new(&self.status).small()).selectable(true))

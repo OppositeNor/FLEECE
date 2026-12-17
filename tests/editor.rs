@@ -1255,16 +1255,23 @@ fn fsm_property_text_and_document_creation_preserve_unsaved_changes() {
         1
     );
     assert!(harness.editor.dirty());
+    // A new document opens in its own tab; the unsaved FSM stays open.
     harness.editor.new_logic_circuit();
     harness.frame(vec![]);
-    assert!(
-        harness.editor.document.circuit.fsm.is_some(),
-        "Unsaved FSM must be protected by the save/discard dialog"
-    );
+    assert!(harness.editor.document.circuit.fsm.is_none());
+    // Tabs: the startup circuit, the unsaved FSM and the new circuit.
+    let tabs = harness.editor.tabs();
+    assert_eq!(tabs.len(), 3);
+    assert!(tabs[1].dirty && !tabs[2].dirty && tabs[2].active);
+    harness.editor.switch_tab(1);
+    harness.frame(vec![]);
+    let fsm = harness.editor.document.circuit.fsm.as_ref().unwrap();
+    assert_eq!(fsm.state(1).unwrap().name, "Idle");
     let mut clean = Harness::new();
     clean.editor.new_fsm();
     clean.editor.new_logic_circuit();
     clean.frame(vec![]);
+    assert_eq!(clean.editor.tabs().len(), 3);
     assert!(clean.editor.document.circuit.fsm.is_none());
     assert!(clean.editor.document.circuit.nodes.is_empty());
 }
@@ -2305,7 +2312,7 @@ fn right_clicking_input_and_output_pins_disconnects_only_their_attached_wires() 
 }
 
 #[test]
-fn double_click_opens_the_selected_file_and_preserves_unsaved_change_confirmation() {
+fn double_click_opens_the_selected_file_in_a_new_tab_and_keeps_unsaved_work() {
     for dirty in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("target.toml");
@@ -2342,31 +2349,19 @@ fn double_click_opens_the_selected_file_and_preserves_unsaved_change_confirmatio
         assert_eq!(harness.editor.path, Some(original_path.clone()));
         harness.pointer(point, true, Modifiers::NONE);
         harness.pointer(point, false, Modifiers::NONE);
-        if dirty {
-            // A newly shown egui modal gets an initial sizing pass.
-            harness.frame(vec![]);
-            harness.frame(vec![]);
-            assert_eq!(harness.editor.document.circuit, before);
-            assert_eq!(harness.editor.path, Some(original_path));
-            assert!(
-                harness
-                    .text_positions
-                    .iter()
-                    .any(|(text, _)| text.contains("unsaved changes")),
-                "Visible text: {:?}",
-                harness
-                    .text_positions
-                    .iter()
-                    .map(|(text, _)| text)
-                    .collect::<Vec<_>>()
-            );
-        } else {
-            assert_eq!(harness.editor.path, Some(target));
-            assert_eq!(
-                harness.editor.document.circuit.title,
-                "Opened by double-click"
-            );
-        }
+        // The file opens in a new tab without asking; the previous document,
+        // saved or not, stays open in its own tab.
+        assert_eq!(harness.editor.path, Some(target));
+        assert_eq!(
+            harness.editor.document.circuit.title,
+            "Opened by double-click"
+        );
+        let tabs = harness.editor.tabs();
+        assert_eq!(tabs.len(), 2);
+        assert_eq!(tabs[0].path, Some(original_path));
+        assert_eq!(tabs[0].dirty, dirty);
+        harness.editor.switch_tab(0);
+        assert_eq!(harness.editor.document.circuit, before);
     }
 }
 
@@ -3061,4 +3056,226 @@ fn export_dialog_go_opens_the_typed_folder() {
         find(&harness, "marker_file").is_some(),
         "Go must list the typed folder"
     );
+}
+
+/// Click the centre of the first visible text equal to `label`.
+fn click_text(harness: &mut Harness, label: &str, button: egui::PointerButton) {
+    let position = harness
+        .text_positions
+        .iter()
+        .find(|(text, _)| text == label)
+        .unwrap_or_else(|| {
+            panic!(
+                "missing {label:?} in {:?}",
+                harness
+                    .text_positions
+                    .iter()
+                    .map(|(t, _)| t)
+                    .collect::<Vec<_>>()
+            )
+        })
+        .1;
+    for pressed in [true, false] {
+        harness.time += 0.2;
+        harness.frame(vec![
+            Event::PointerMoved(position),
+            Event::PointerButton {
+                pos: position,
+                button,
+                pressed,
+                modifiers: Modifiers::NONE,
+            },
+        ]);
+    }
+    harness.frame(vec![]);
+    harness.frame(vec![]);
+}
+
+#[test]
+fn tabs_switch_by_click_and_keep_each_documents_selection_and_history() {
+    let mut harness = Harness::new();
+    harness.key(Key::I, Modifiers::NONE);
+    harness.click(Point::new(100.0, 100.0), Modifiers::NONE);
+    harness.key(Key::Escape, Modifiers::NONE);
+    harness.editor.new_fsm();
+    harness.frame(vec![]);
+    let titles: Vec<_> = harness.editor.tabs().into_iter().map(|t| t.title).collect();
+    assert_eq!(titles, ["Untitled circuit", "Untitled FSM"]);
+    // The unsaved circuit shows a dot in the tab bar.
+    click_text(
+        &mut harness,
+        "● Untitled circuit",
+        egui::PointerButton::Primary,
+    );
+    assert_eq!(harness.editor.active_tab(), 0);
+    assert_eq!(harness.editor.document.circuit.nodes.len(), 1);
+    // Undo history belongs to the tab: undo here, then redo after a round trip.
+    harness.key(Key::Z, Modifiers::COMMAND);
+    assert!(harness.editor.document.circuit.nodes.is_empty());
+    harness.key(Key::Tab, Modifiers::COMMAND);
+    assert_eq!(harness.editor.active_tab(), 1);
+    assert!(harness.editor.document.circuit.fsm.is_some());
+    harness.key(Key::Tab, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(harness.editor.active_tab(), 0);
+    harness.key(Key::Y, Modifiers::COMMAND);
+    assert_eq!(harness.editor.document.circuit.nodes.len(), 1);
+}
+
+#[test]
+fn closing_tabs_asks_only_for_unsaved_work_and_keeps_one_tab_open() {
+    let mut harness = Harness::new();
+    harness.editor.new_fsm();
+    harness.editor.new_logic_circuit();
+    harness.frame(vec![]);
+    assert_eq!(harness.editor.tabs().len(), 3);
+    // A clean background tab closes immediately and the active tab stays.
+    harness.editor.close_tab(1);
+    harness.frame(vec![]);
+    assert_eq!(harness.editor.tabs().len(), 2);
+    assert_eq!(harness.editor.active_tab(), 1);
+
+    // An unsaved tab asks; Cancel keeps it, Discard closes it.
+    harness.key(Key::I, Modifiers::NONE);
+    harness.click(Point::new(100.0, 100.0), Modifiers::NONE);
+    harness.key(Key::Escape, Modifiers::NONE);
+    harness.key(Key::W, Modifiers::COMMAND);
+    harness.frame(vec![]);
+    let asks = |harness: &Harness| {
+        harness
+            .text_positions
+            .iter()
+            .any(|(text, _)| text == "Untitled circuit has unsaved changes.")
+    };
+    assert!(asks(&harness));
+    click_text(&mut harness, "Cancel", egui::PointerButton::Primary);
+    assert!(!asks(&harness));
+    assert_eq!(harness.editor.tabs().len(), 2);
+    assert!(harness.editor.dirty());
+    click_text(&mut harness, "×", egui::PointerButton::Primary);
+    // The first × belongs to the clean startup tab: it closes at once, without
+    // asking about the unsaved active tab.
+    assert!(!asks(&harness));
+    assert_eq!(harness.editor.tabs().len(), 1);
+    assert!(harness.editor.dirty());
+    click_text(
+        &mut harness,
+        "● Untitled circuit",
+        egui::PointerButton::Middle,
+    );
+    assert!(asks(&harness));
+    click_text(
+        &mut harness,
+        "Discard changes",
+        egui::PointerButton::Primary,
+    );
+    // Closing the last tab leaves a fresh, empty circuit.
+    let tabs = harness.editor.tabs();
+    assert_eq!(tabs.len(), 1);
+    assert!(!tabs[0].dirty);
+    assert!(harness.editor.document.circuit.nodes.is_empty());
+}
+
+#[test]
+fn quitting_visits_each_unsaved_tab_and_opening_an_open_file_switches_to_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("saved.toml");
+    Document::new(Circuit::half_adder()).save(&path).unwrap();
+    let mut harness = Harness::new();
+    harness.editor.open_path(path.clone());
+    harness.editor.new_logic_circuit();
+    harness.editor.open_path(path.clone());
+    assert_eq!(harness.editor.tabs().len(), 2, "the open file is reused");
+    assert_eq!(harness.editor.active_tab(), 0);
+    harness.editor.document.circuit.title = "Edited".into();
+    harness.editor.switch_tab(1);
+    harness.editor.document.circuit.title = "Also edited".into();
+
+    harness.editor.request_close();
+    harness.frame(vec![]);
+    harness.frame(vec![]);
+    assert!(!harness.editor.should_quit);
+    assert_eq!(
+        harness.editor.active_tab(),
+        0,
+        "the first unsaved tab is shown"
+    );
+    click_text(
+        &mut harness,
+        "Discard changes",
+        egui::PointerButton::Primary,
+    );
+    assert!(!harness.editor.should_quit);
+    assert_eq!(harness.editor.document.circuit.title, "Also edited");
+    click_text(&mut harness, "Cancel", egui::PointerButton::Primary);
+    assert!(!harness.editor.should_quit, "Cancel stops quitting");
+    harness.editor.request_close();
+    harness.frame(vec![]);
+    click_text(
+        &mut harness,
+        "Discard changes",
+        egui::PointerButton::Primary,
+    );
+    assert!(harness.editor.should_quit);
+    // Discarding never wrote to the file.
+    assert_eq!(
+        Document::load(&path).unwrap().circuit,
+        Circuit::half_adder()
+    );
+}
+
+#[test]
+fn opening_files_waits_while_the_save_prompt_is_shown() {
+    let directory = tempfile::tempdir().unwrap();
+    let edited = directory.path().join("edited.toml");
+    let dropped = directory.path().join("dropped.toml");
+    Document::new(Circuit::half_adder()).save(&edited).unwrap();
+    Document::new(Circuit::empty()).save(&dropped).unwrap();
+    let mut harness = Harness::new();
+    harness.editor.open_path(edited.clone());
+    harness.editor.document.circuit.title = "Edited".into();
+    harness.key(Key::W, Modifiers::COMMAND);
+    harness.frame(vec![]);
+    // A file dropped on the window while the prompt is up does not open, so
+    // the prompt's Save still saves the tab it asked about.
+    harness.editor.open_path(dropped);
+    harness.frame(vec![]);
+    assert_eq!(harness.editor.tabs().len(), 1);
+    assert_eq!(harness.editor.path.as_deref(), Some(edited.as_path()));
+    click_text(&mut harness, "Save", egui::PointerButton::Primary);
+    assert_eq!(Document::load(&edited).unwrap().circuit.title, "Edited");
+    let tabs = harness.editor.tabs();
+    assert_eq!(tabs.len(), 1);
+    assert!(tabs[0].path.is_none(), "the saved tab closed");
+}
+
+#[test]
+fn quitting_dismisses_file_dialogs_before_showing_another_tab() {
+    let mut harness = Harness::new();
+    harness.editor.document.circuit.title = "Tab A".into();
+    harness.editor.new_logic_circuit();
+    harness.editor.document.circuit.title = "Tab B".into();
+    harness.frame(vec![]);
+    harness.key(Key::S, Modifiers::COMMAND | Modifiers::SHIFT);
+    harness.frame(vec![]);
+    let visible = |harness: &Harness, text: &str| {
+        harness
+            .text_positions
+            .iter()
+            .any(|(label, _)| label == text)
+    };
+    assert!(visible(&harness, "Save circuit"));
+    // Switching tabs is refused while the dialog is open.
+    harness.editor.switch_tab(0);
+    assert_eq!(harness.editor.active_tab(), 1);
+
+    harness.editor.request_close();
+    harness.frame(vec![]);
+    harness.frame(vec![]);
+    assert!(!visible(&harness, "Save circuit"), "Save as is dismissed");
+    assert_eq!(harness.editor.active_tab(), 0);
+    assert!(visible(&harness, "Tab A has unsaved changes."));
+    // A second close request leaves the prompt as it is.
+    harness.editor.request_close();
+    assert_eq!(harness.editor.active_tab(), 0);
+    assert!(!harness.editor.should_quit);
 }

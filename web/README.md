@@ -49,8 +49,10 @@ files live in `web/pkg/`, which is ignored by Git.
   The app remembers names, not filesystem paths or write permissions.
 - **Export / Ctrl+E:** choose a `.png` or `.svg` name and export options, then
   download the full diagram. Exporting does not mark the document saved.
-- **New / opening another document:** use the same unsaved-change dialog as the
-  desktop app. A failed download handoff preserves unsaved work and pending actions.
+- **Tabs:** New and Open add a tab, as on desktop. Closing a tab with unsaved
+  changes asks to save (download), discard or cancel. Browsers reserve
+  Ctrl+W and Ctrl+Tab, so use the tab bar's × and tabs there. A failed download
+  handoff preserves unsaved work and pending actions.
 - **View → Theme:** select a built-in or upload custom theme TOML. Successful
   theme choices, custom palette source, export options and recent download names
   persist in this origin's `localStorage`, under `fleece.preferences.v1`.

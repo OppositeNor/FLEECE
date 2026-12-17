@@ -26,8 +26,8 @@ On Windows, build and run commands work in PowerShell or Command Prompt. Replace
 PowerShell.
 
 The app starts with an empty logic circuit. **File → New → Logic Circuit / FSM**
-creates the selected diagram type; **Ctrl+N** opens the same choice. Open a saved
-document or an example explicitly:
+creates the selected diagram type in a new tab; **Ctrl+N** and the **+** at the end
+of the tab bar open the same choice. Open a saved document or an example explicitly:
 
 ```sh
 cargo run --locked -- examples/half-adder.toml
@@ -475,6 +475,7 @@ On macOS, use **Command** in place of **Ctrl**.
 | Undo / redo | `Ctrl+Z` / `Ctrl+Shift+Z` or `Ctrl+Y` |
 | New / open / save / save as | `Ctrl+N` / `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` |
 | Reload changes from disk | `Ctrl+Shift+R` |
+| Close tab / next tab / previous tab | `Ctrl+W` / `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | Export / shortcut reference | `Ctrl+E` / `F1` |
 
 The View menu provides a library-left layout, a library-right layout, a focus
@@ -482,9 +483,16 @@ canvas, UI themes, and grid/snap controls. Drag panel dividers to resize
 them. The layout preset, theme, grid, snapping, pan, and zoom are stored in the
 TOML document when saved. Undo keeps up to 150 circuit actions.
 
+Each open document has a tab below the toolbar. Click a tab to switch to it;
+selection and undo history stay with each tab. A **●** marks a tab with unsaved
+changes. Close a tab with its **×**, a middle click or **Ctrl+W**; a tab with
+unsaved changes asks to save, discard or cancel first. Closing the last tab
+leaves an empty circuit. Opening a file that is already open switches to its tab,
+and opening into an untouched, unnamed tab reuses it. Quitting asks about each
+unsaved tab in turn.
+
 The built-in file browser accepts an absolute path in the file-name field. It
-asks before replacing files. New/open/close actions prompt if circuit changes
-are unsaved. The app also accepts dropped TOML files. System clipboard
+asks before replacing files. The app also accepts dropped TOML files. System clipboard
 integration uses `wl-clipboard` or `xclip` on Linux, `pbcopy`/`pbpaste` on macOS,
 and the Win32 clipboard API on Windows; when system clipboard access is
 unavailable it retains an application-local clipboard. Copied circuit selections
@@ -536,8 +544,9 @@ The Rust library exposes document loading, validation, editing and export APIs
 for applications that embed FLEECE. See [AGENTS.md](AGENTS.md) for source structure
 and contributor conventions.
 
-When a document changes on disk, the GUI checks once per second. Clean documents
-reload while preserving the current view. If the user has unsaved changes, the
+When a document changes on disk, the GUI checks the active tab once per second,
+and a tab again when you switch to it. Clean documents reload while preserving
+the current view. If the user has unsaved changes, the
 editor preserves them and blocks a normal save over external edits; use Save as
 or explicitly reload with **Ctrl+Shift+R**.
 

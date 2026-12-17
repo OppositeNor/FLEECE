@@ -40,6 +40,8 @@ pub(super) struct ExternalFiles {
 }
 struct Download {
     id: u64,
+    /// Tab whose document was sent, so a late acknowledgement marks that tab.
+    tab: u64,
     name: String,
     snapshot: Option<Circuit>,
     options: ExportOptions,
@@ -226,11 +228,16 @@ impl Editor {
             return;
         }
         if let Some(snapshot) = pending.snapshot {
-            self.saved = snapshot;
-            self.path = Some(PathBuf::from(&pending.name));
-            self.preferences.last_save_path = self.path.clone();
+            let path = PathBuf::from(&pending.name);
+            // The tab was closed or now shows another document: the download
+            // still happened, but nothing open is marked saved.
+            if !self.mark_tab_saved(pending.tab, snapshot, path.clone()) {
+                self.status = format!("Downloaded {}", pending.name);
+                return;
+            }
+            self.preferences.last_save_path = Some(path);
             self.status = format!("Downloaded {}", pending.name);
-            if !self.dirty() {
+            if pending.tab == self.active_tab_id() && !self.dirty() {
                 self.after_save();
             }
         } else {
@@ -440,6 +447,7 @@ impl Editor {
                 None,
             )
         };
+        let tab = self.active_tab_id();
         let files = self.external_files.as_mut().unwrap();
         if files.pending.is_some() {
             return Err("A download is already being prepared.".into());
@@ -447,6 +455,7 @@ impl Editor {
         files.next_id += 1;
         files.pending = Some(Download {
             id: files.next_id,
+            tab,
             name: name.clone(),
             snapshot,
             options: self.export_options,
@@ -551,7 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn imported_documents_are_validated_and_confirmed_before_replacement() {
+    fn imported_documents_open_in_new_tabs_and_closing_unsaved_tabs_confirms() {
         let mut editor = editor();
         let before = editor.document.clone();
         assert!(editor.import_document("bad.toml", "invalid").is_err());
@@ -561,11 +570,24 @@ mod tests {
                 .is_err()
         );
         assert_eq!(editor.document, before);
+        assert_eq!(editor.tabs().len(), 1);
         editor.document.circuit.title = "Unsaved work".into();
         let replacement = Document::new(Circuit::new_fsm());
         editor
             .import_document("machine.toml", &replacement.to_toml().unwrap())
             .unwrap();
+        // The import opens beside the unsaved document without asking.
+        assert!(!editor.confirm_unsaved);
+        assert_eq!(editor.tabs().len(), 2);
+        assert_eq!(editor.circuit(), &replacement.circuit);
+        assert_eq!(
+            editor.path.as_deref(),
+            Some(std::path::Path::new("machine.toml"))
+        );
+        assert!(editor.has_unsaved_changes());
+
+        // Closing the unsaved tab shows it and asks; saving it closes it.
+        editor.close_tab(0);
         assert!(editor.confirm_unsaved);
         assert_eq!(editor.circuit().title, "Unsaved work");
         editor.queue_download("original.toml", true).unwrap();
@@ -578,13 +600,78 @@ mod tests {
             "Unsaved work"
         );
         editor.finish_download(id, Ok(()));
+        assert!(!editor.confirm_unsaved);
+        assert_eq!(editor.tabs().len(), 1);
         assert_eq!(editor.circuit(), &replacement.circuit);
+        assert!(!editor.has_unsaved_changes());
+    }
+
+    #[test]
+    fn acknowledgements_for_replaced_tab_contents_mark_nothing_saved() {
+        // Save the only tab, then discard and close it before the browser
+        // acknowledges: the fresh circuit must not adopt the old file.
+        let mut editor = editor();
+        editor.document.circuit.title = "Old work".into();
+        editor.queue_download("old.toml", true).unwrap();
+        let (id, _) = download(&mut editor);
+        let tab = editor.active_tab_id();
+        editor.remove_tab(tab);
+        editor.finish_download(id, Ok(()));
+        assert!(editor.path.is_none());
+        assert!(!editor.dirty());
+        assert_eq!(editor.circuit(), &Circuit::empty());
+
+        // Importing into a blank tab with a download in flight replaces it too.
+        let mut editor = editor_with_blank_download();
+        let imported = Document::new(Circuit::new_fsm());
+        editor
+            .import_document("machine.toml", &imported.to_toml().unwrap())
+            .unwrap();
+        assert_eq!(editor.tabs().len(), 1, "the blank tab is reused");
+        let id = editor
+            .external_files
+            .as_ref()
+            .unwrap()
+            .pending
+            .as_ref()
+            .unwrap()
+            .id;
+        editor.finish_download(id, Ok(()));
         assert_eq!(
             editor.path.as_deref(),
             Some(std::path::Path::new("machine.toml"))
         );
         assert!(!editor.dirty());
-        assert!(!editor.confirm_unsaved);
+        assert_eq!(editor.circuit(), &imported.circuit);
+    }
+
+    fn editor_with_blank_download() -> Editor {
+        let mut editor = editor();
+        editor.queue_download("blank.toml", true).unwrap();
+        // Keep the request pending, as a host would before acknowledging.
+        editor.take_file_requests();
+        editor
+    }
+
+    #[test]
+    fn late_download_acknowledgements_mark_the_tab_that_was_sent() {
+        let mut editor = editor();
+        editor.document.circuit.title = "First tab".into();
+        editor.queue_download("first.toml", true).unwrap();
+        let (id, _) = download(&mut editor);
+        editor.new_logic_circuit();
+        editor.document.circuit.title = "Second tab".into();
+        editor.finish_download(id, Ok(()));
+        // The second tab's newer work stays unsaved; the first tab is saved.
+        assert!(editor.dirty());
+        assert!(editor.path.is_none());
+        let tabs = editor.tabs();
+        assert_eq!(
+            tabs[0].path.as_deref(),
+            Some(std::path::Path::new("first.toml"))
+        );
+        assert!(!tabs[0].dirty);
+        assert!(tabs[1].dirty);
     }
 
     #[test]
