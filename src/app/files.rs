@@ -723,10 +723,7 @@ mod tests {
         let mut reopened = Editor::with_external_files(Document::new(Circuit::empty()));
         reopened.restore_external_settings(&settings).unwrap();
         assert_eq!(reopened.component_pack_order(), ["beta", "alpha"]);
-        assert_eq!(
-            reopened.catalog().shortcut_owners().last().unwrap().id,
-            "beta/alu"
-        );
+        assert_eq!(reopened.catalog().library().last().unwrap().id, "alpha/alu");
         assert!(reopened.remove_component_pack("beta"));
         assert_eq!(reopened.component_pack_order(), ["alpha"]);
         assert!(!reopened.remove_component_pack("default"));

@@ -332,23 +332,31 @@ impl Catalog {
             .find(|kind| kind.id == id)
     }
 
-    /// Placeable components whose shortcuts are active: the first component in
-    /// load order with a given shortcut wins, so default-pack shortcuts cannot be
-    /// overridden and earlier packs take precedence over later ones.
-    pub fn shortcut_owners(&self) -> Vec<Kind> {
-        let mut seen = std::collections::HashSet::new();
+    /// Placeable components using `shortcut`, in load order. Letters match
+    /// regardless of case, as the keyboard does (`J`, `j`); `Shift+` must match.
+    ///
+    /// Components may share a shortcut. Pressing it places the first one, and
+    /// pressing it again while placing one of them moves to the next, wrapping
+    /// around (A → B → C → A). Default components come first, then packs in
+    /// load order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use fleece::model::{Catalog, Kind};
+    ///
+    /// let catalog = Catalog::default();
+    /// assert_eq!(catalog.shortcut_cycle("A"), [Kind::AND]);
+    /// assert_eq!(catalog.shortcut_cycle("a"), [Kind::AND]);
+    /// assert_eq!(catalog.shortcut_cycle("Shift+A"), [Kind::NAND]);
+    /// assert!(catalog.shortcut_cycle("").is_empty());
+    /// ```
+    pub fn shortcut_cycle(&self, shortcut: &str) -> Vec<Kind> {
+        if shortcut.is_empty() {
+            return Vec::new();
+        }
         self.library()
-            .filter(|kind| {
-                !kind.shortcut.is_empty() && seen.insert(kind.definition().shortcut.as_str())
-            })
-            .collect()
-    }
-
-    /// Pack components whose shortcut is disabled because an earlier pack uses it.
-    pub fn shortcut_conflicts(&self) -> Vec<Kind> {
-        let owners = self.shortcut_owners();
-        self.library()
-            .filter(|kind| !kind.shortcut.is_empty() && !owners.contains(kind))
+            .filter(|kind| kind.shortcut.eq_ignore_ascii_case(shortcut))
             .collect()
     }
 

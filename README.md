@@ -294,8 +294,10 @@ opens on machines without the pack.
 
 Use **Components → Import pack…** to install a folder, **Loaded packs…** to see
 what is loaded, change the load order and inspect warnings or failed packs, and
-**Reload** after editing pack files. The load order decides the library order
-and which pack wins when two packs use the same shortcut. Each pack is a
+**Reload** after editing pack files. The load order decides the library order.
+Components may share a shortcut: the first press places the first one in load
+order, and each further press while placing moves to the next, wrapping around
+(A → B → C → A). Each pack is a
 collapsible section in the library; collapsing it keeps its shortcuts working.
 **New component from selected module…** turns a configured custom module into a
 reusable component in the `my-components` pack, and **Edit component** changes a
@@ -613,7 +615,7 @@ default pin names and whether pins may be renamed; validation, the inspector's
 width controls, both geometries and both renderers read those fields. `Kind` is
 a small handle that dereferences to its `ComponentDefinition`. Packs are loaded
 into a `Catalog` (`src/model/packs.rs`) whose load order decides library order
-and shortcut ownership. Only a new built-in symbol needs code: a `Symbol`
+and the order of shared shortcuts. Only a new built-in symbol needs code: a `Symbol`
 variant with its geometry and drawing.
 
 Add editor shortcuts to the global or canvas binding table in

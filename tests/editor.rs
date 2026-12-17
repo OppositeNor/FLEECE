@@ -2915,7 +2915,7 @@ fn pasted_pack_components_reuse_the_documents_definition_of_their_id() {
 }
 
 #[test]
-fn collapsed_component_packs_keep_their_shortcuts_in_load_order() {
+fn collapsed_component_packs_keep_their_shortcuts_and_shared_shortcuts_cycle() {
     let directory = tempfile::tempdir().unwrap();
     let components = directory.path().join("components");
     for (pack, name) in [("cpu", "CPU parts"), ("extra", "Extra parts")] {
@@ -2975,10 +2975,6 @@ fn collapsed_component_packs_keep_their_shortcuts_in_load_order() {
     toggle(&mut harness, "Default (built-in)");
     assert!(!visible(&harness, "NAND"));
     assert!(visible(&harness, "CPU parts ALU"));
-    assert!(
-        visible(&harness, "(J off)"),
-        "the later pack's shortcut is disabled"
-    );
     harness.frame(vec![Event::PointerMoved(
         harness.screen(Point::new(100.0, 100.0)),
     )]);
@@ -2996,12 +2992,15 @@ fn collapsed_component_packs_keep_their_shortcuts_in_load_order() {
     harness.frame(vec![Event::PointerMoved(
         harness.screen(Point::new(300.0, 300.0)),
     )]);
-    harness.key(Key::J, Modifiers::NONE);
-    harness.click(Point::new(300.0, 300.0), Modifiers::NONE);
-    let placed = harness.editor.document.circuit.nodes.last().unwrap().kind;
-    assert_eq!(placed.id, "cpu/alu");
+    // Both packs use J: pressing it again while placing cycles through them.
+    for (x, expected) in [(300.0, "cpu/alu"), (450.0, "extra/alu"), (600.0, "cpu/alu")] {
+        harness.key(Key::J, Modifiers::NONE);
+        harness.click(Point::new(x, 300.0), Modifiers::NONE);
+        let placed = harness.editor.document.circuit.nodes.last().unwrap().kind;
+        assert_eq!(placed.id, expected);
+    }
 
-    // Moving the extra pack first hands it the shortcut.
+    // Moving the extra pack first puts it first in the cycle.
     harness
         .editor
         .set_component_pack_order(vec!["extra".into(), "cpu".into()])
@@ -3015,4 +3014,51 @@ fn collapsed_component_packs_keep_their_shortcuts_in_load_order() {
     harness.click(Point::new(500.0, 300.0), Modifiers::NONE);
     let placed = harness.editor.document.circuit.nodes.last().unwrap().kind;
     assert_eq!(placed.id, "extra/alu");
+}
+
+#[test]
+fn export_dialog_go_opens_the_typed_folder() {
+    let target = tempfile::tempdir().unwrap();
+    std::fs::write(target.path().join("marker_file.png"), b"x").unwrap();
+    let mut harness = Harness::new();
+    harness.key(Key::E, Modifiers::COMMAND);
+    let find = |h: &Harness, needle: &str| {
+        h.text_positions
+            .iter()
+            .find(|(text, _)| text.contains(needle))
+            .map(|(_, p)| *p)
+    };
+    let screen_click = |h: &mut Harness, pos: Pos2| {
+        for pressed in [true, false] {
+            h.time += 0.5;
+            h.frame(vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]);
+        }
+    };
+    let go = find(&harness, "Go").expect("Go button");
+    let parent = find(&harness, "Parent").unwrap();
+    let field = Pos2::new((parent.x + go.x) / 2.0, go.y);
+    screen_click(&mut harness, field);
+    harness.frame(vec![Event::Key {
+        key: Key::A,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::COMMAND,
+    }]);
+    harness.frame(vec![Event::Text(target.path().display().to_string())]);
+    let go = find(&harness, "Go").unwrap();
+    screen_click(&mut harness, go);
+    harness.frame(vec![]);
+    assert!(
+        find(&harness, "marker_file").is_some(),
+        "Go must list the typed folder"
+    );
 }

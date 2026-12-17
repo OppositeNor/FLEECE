@@ -115,6 +115,8 @@ struct FileDialog {
     mode: FileMode,
     directory: PathBuf,
     directory_text: String,
+    /// Problem with the typed folder, shown beside the path field.
+    location_error: String,
     name: String,
     error: String,
     overwrite: bool,
@@ -145,6 +147,7 @@ impl FileDialog {
             mode,
             directory_text: directory.display().to_string(),
             directory,
+            location_error: String::new(),
             name,
             error: String::new(),
             overwrite: false,
